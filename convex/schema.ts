@@ -1,0 +1,123 @@
+import { defineSchema, defineTable } from "convex/server";
+import { v } from "convex/values";
+
+export default defineSchema({
+  users: defineTable({
+    name: v.string(),
+    email: v.string(),
+    passwordHash: v.string(),
+    role: v.union(v.literal("SUPERADMIN"), v.literal("ADMIN")),
+    status: v.union(v.literal("active"), v.literal("disabled")),
+    createdAt: v.number(),
+    updatedAt: v.number(),
+  }).index("by_email", ["email"]),
+
+  categories: defineTable({
+    name: v.string(),
+    description: v.optional(v.string()),
+    createdAt: v.number(),
+  }).index("by_name", ["name"]),
+
+  products: defineTable({
+    name: v.string(),
+    sku: v.string(),
+    categoryName: v.string(),
+    quantity: v.number(),
+    minStockLevel: v.number(),
+    costPrice: v.number(),
+    sellingPrice: v.number(),
+    unit: v.string(),
+    supplier: v.optional(v.string()),
+    expirationDate: v.optional(v.string()),
+    status: v.union(v.literal("active"), v.literal("archived")),
+    createdAt: v.number(),
+    updatedAt: v.number(),
+  })
+    .index("by_sku", ["sku"])
+    .index("by_status", ["status"])
+    .index("by_category", ["categoryName"]),
+
+  sales: defineTable({
+    saleNumber: v.string(),
+    totalAmount: v.number(),
+    itemCount: v.number(),
+    paymentMethod: v.string(),
+    customerNote: v.optional(v.string()),
+    recordedByUserId: v.string(),
+    recordedByName: v.string(),
+    createdAt: v.number(),
+  }).index("by_createdAt", ["createdAt"]),
+
+  saleItems: defineTable({
+    saleId: v.id("sales"),
+    productId: v.id("products"),
+    productName: v.string(),
+    sku: v.string(),
+    quantity: v.number(),
+    unitPrice: v.number(),
+    subtotal: v.number(),
+    createdAt: v.number(),
+  })
+    .index("by_saleId", ["saleId"])
+    .index("by_productId", ["productId"]),
+
+  expenses: defineTable({
+    title: v.string(),
+    category: v.string(),
+    amount: v.number(),
+    expenseDate: v.string(),
+    notes: v.optional(v.string()),
+    recordedByUserId: v.string(),
+    recordedByName: v.string(),
+    createdAt: v.number(),
+  }).index("by_expenseDate", ["expenseDate"]),
+
+  investments: defineTable({
+    investorOrSource: v.string(),
+    amount: v.number(),
+    description: v.string(),
+    investmentDate: v.string(),
+    recordedByUserId: v.string(),
+    recordedByName: v.string(),
+    createdAt: v.number(),
+  }).index("by_investmentDate", ["investmentDate"]),
+
+  inventoryAdjustments: defineTable({
+    productId: v.id("products"),
+    productName: v.string(),
+    sku: v.string(),
+    adjustmentType: v.union(v.literal("add"), v.literal("subtract"), v.literal("set")),
+    quantityDelta: v.number(),
+    previousQuantity: v.number(),
+    newQuantity: v.number(),
+    reason: v.string(),
+    source: v.union(v.literal("manual"), v.literal("ai_mcp")),
+    performedByUserId: v.string(),
+    performedByName: v.string(),
+    createdAt: v.number(),
+  })
+    .index("by_productId", ["productId"])
+    .index("by_createdAt", ["createdAt"]),
+
+  activityLogs: defineTable({
+    userId: v.string(),
+    userName: v.string(),
+    userRole: v.string(),
+    action: v.string(),
+    affectedRecord: v.string(),
+    recordType: v.string(),
+    isAiTriggered: v.boolean(),
+    details: v.optional(v.string()),
+    createdAt: v.number(),
+  }).index("by_createdAt", ["createdAt"]),
+
+  archivedRecords: defineTable({
+    originalCollection: v.string(),
+    originalId: v.string(),
+    recordTitle: v.string(),
+    snapshotJson: v.string(),
+    archivedByUserId: v.string(),
+    archivedByName: v.string(),
+    archivedAt: v.number(),
+  }).index("by_archivedAt", ["archivedAt"]),
+});

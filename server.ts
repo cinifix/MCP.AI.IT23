@@ -1,0 +1,678 @@
+import "dotenv/config";
+import express from "express";
+import os from "node:os";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { createServer as createViteServer } from "vite";
+import { z } from "zod";
+import {
+  createConvexClient,
+  convexRefs,
+  formatConvexError,
+  isConvexConfigured,
+} from "./server/convexClient.js";
+import {
+  hashPassword,
+  requireAuth,
+  requireSuperadmin,
+  signSessionToken,
+  verifyPassword,
+  type AuthUser,
+} from "./server/auth.js";
+import { discoverMcpTools, resolveMcpServerUrl } from "./server/mcpClient.js";
+import {
+  confirmAgentAdjustment,
+  runAgentChat,
+  type AgentChatMessage,
+  type PendingAdjustmentConfirmation,
+} from "./server/agentOrchestrator.js";
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const PORT = Number(process.env.PORT || 3000);
+
+const app = express();
+app.use(express.json({ limit: "2mb" }));
+
+async function fetchConvexUserCount(): Promise<number> {
+  const convex = createConvexClient();
+  try {
+    const res = (await convex.query(convexRefs.users.countUsers, {})) as { count: number };
+    return res.count;
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : "";
+    if (msg.includes("Could not find public function for 'users:countUsers'")) {
+      const users = (await convex.query(convexRefs.users.listUsers, {})) as unknown[];
+      return users.length;
+    }
+    throw err;
+  }
+}
+
+function handleRouteError(res: express.Response, err: unknown, fallbackStatus = 400): void {
+  const message = formatConvexError(err);
+  if (message.includes("CONVEX_URL is not configured")) {
+    res.status(503).json({ error: message, code: "CONVEX_NOT_CONFIGURED" });
+    return;
+  }
+  res.status(fallbackStatus).json({ error: message });
+}
+
+// ---------- SYSTEM STATUS ----------
+app.get("/api/system/status", async (_req, res) => {
+  const convexConfigured = isConvexConfigured();
+  const geminiConfigured = Boolean((process.env.GEMINI_API_KEY || "").trim());
+  let convexReachable = false;
+  let convexError: string | undefined;
+
+  if (convexConfigured) {
+    try {
+      await fetchConvexUserCount();
+      convexReachable = true;
+    } catch (err) {
+      convexError = formatConvexError(err);
+    }
+  }
+
+  const mcpStatus = await discoverMcpTools(resolveMcpServerUrl());
+
+  res.json({
+    app: "CINI FIX AI",
+    currency: "PHP",
+    convexConfigured,
+    convexReachable,
+    convexError,
+    geminiConfigured,
+    mcp: mcpStatus,
+  });
+});
+
+// ---------- AUTHENTICATION ----------
+app.get("/api/auth/bootstrap-status", async (_req, res) => {
+  if (!isConvexConfigured()) {
+    res.json({
+      convexConfigured: false,
+      hasUsers: false,
+      error: "CONVEX_URL is not configured yet.",
+    });
+    return;
+  }
+  try {
+    const count = await fetchConvexUserCount();
+    res.json({
+      convexConfigured: true,
+      hasUsers: count > 0,
+      userCount: count,
+    });
+  } catch (err) {
+    res.status(503).json({
+      convexConfigured: true,
+      hasUsers: false,
+      error: formatConvexError(err),
+    });
+  }
+});
+
+const registerSuperadminSchema = z.object({
+  name: z.string().trim().min(2).max(80),
+  email: z.string().trim().email(),
+  password: z.string().min(8).max(128),
+});
+
+app.post("/api/auth/register-superadmin", async (req, res) => {
+  try {
+    const body = registerSuperadminSchema.parse(req.body);
+    const passwordHash = await hashPassword(body.password);
+    const convex = createConvexClient();
+    const user = (await convex.mutation(convexRefs.users.createInitialSuperadmin, {
+      name: body.name,
+      email: body.email,
+      passwordHash,
+    })) as AuthUser;
+
+    const token = signSessionToken(user);
+    res.status(201).json({ token, user });
+  } catch (err) {
+    handleRouteError(res, err, 400);
+  }
+});
+
+const loginSchema = z.object({
+  email: z.string().trim().email(),
+  password: z.string().min(1),
+});
+
+app.post("/api/auth/login", async (req, res) => {
+  try {
+    const body = loginSchema.parse(req.body);
+    const convex = createConvexClient();
+    const userRecord = (await convex.query(convexRefs.users.getByEmail, {
+      email: body.email,
+    })) as (AuthUser & { passwordHash: string }) | null;
+
+    if (!userRecord) {
+      res.status(401).json({ error: "Invalid email or password." });
+      return;
+    }
+    if (userRecord.status !== "active") {
+      res.status(403).json({ error: "This account has been disabled by a Superadmin." });
+      return;
+    }
+    const valid = await verifyPassword(body.password, userRecord.passwordHash);
+    if (!valid) {
+      res.status(401).json({ error: "Invalid email or password." });
+      return;
+    }
+
+    const safeUser: AuthUser = {
+      _id: userRecord._id,
+      name: userRecord.name,
+      email: userRecord.email,
+      role: userRecord.role,
+      status: userRecord.status,
+    };
+    const token = signSessionToken(safeUser);
+    res.json({ token, user: safeUser });
+  } catch (err) {
+    handleRouteError(res, err, 400);
+  }
+});
+
+app.get("/api/auth/me", requireAuth, (req, res) => {
+  res.json({ user: req.authUser });
+});
+
+// ---------- DASHBOARD & SEED ----------
+app.get("/api/dashboard", requireAuth, async (req, res) => {
+  try {
+    const period = typeof req.query.period === "string" ? req.query.period : "monthly";
+    const convex = createConvexClient();
+    const overview = await convex.query(convexRefs.dashboard.getOverview, { period });
+    res.json(overview);
+  } catch (err) {
+    handleRouteError(res, err, 500);
+  }
+});
+
+app.post("/api/seed", requireAuth, async (req, res) => {
+  try {
+    const actor = req.authUser!;
+    const convex = createConvexClient();
+    const result = await convex.mutation(convexRefs.seed.seedRetailCatalog, {
+      actorUserId: String(actor._id),
+      actorName: actor.name,
+      actorRole: actor.role,
+    });
+    res.json(result);
+  } catch (err) {
+    handleRouteError(res, err, 500);
+  }
+});
+
+// ---------- PRODUCTS & INVENTORY ----------
+app.get("/api/products", requireAuth, async (req, res) => {
+  try {
+    const convex = createConvexClient();
+    const products = await convex.query(convexRefs.products.list, {
+      searchQuery: typeof req.query.search === "string" ? req.query.search : undefined,
+      category: typeof req.query.category === "string" ? req.query.category : undefined,
+      stockStatus: typeof req.query.status === "string" ? req.query.status : undefined,
+      includeArchived: req.query.includeArchived === "true",
+    });
+    const categories = await convex.query(convexRefs.products.listCategories, {});
+    res.json({ products, categories });
+  } catch (err) {
+    handleRouteError(res, err, 500);
+  }
+});
+
+app.get("/api/products/:id", requireAuth, async (req, res) => {
+  try {
+    const convex = createConvexClient();
+    const detail = await convex.query(convexRefs.products.getById, {
+      productId: req.params.id,
+    });
+    if (!detail) {
+      res.status(404).json({ error: "Product not found." });
+      return;
+    }
+    res.json(detail);
+  } catch (err) {
+    handleRouteError(res, err, 400);
+  }
+});
+
+const productUpsertSchema = z.object({
+  name: z.string().trim().min(2).max(120),
+  sku: z.string().trim().min(2).max(40),
+  categoryName: z.string().trim().min(2).max(60),
+  quantity: z.number().int().nonnegative().optional(),
+  minStockLevel: z.number().int().nonnegative(),
+  costPrice: z.number().nonnegative(),
+  sellingPrice: z.number().nonnegative(),
+  unit: z.string().trim().min(1).max(30),
+  supplier: z.string().trim().optional(),
+  expirationDate: z.string().trim().optional(),
+});
+
+app.post("/api/products", requireAuth, async (req, res) => {
+  try {
+    const body = productUpsertSchema.parse(req.body);
+    const actor = req.authUser!;
+    const convex = createConvexClient();
+    const created = await convex.mutation(convexRefs.products.create, {
+      name: body.name,
+      sku: body.sku,
+      categoryName: body.categoryName,
+      quantity: body.quantity ?? 0,
+      minStockLevel: body.minStockLevel,
+      costPrice: body.costPrice,
+      sellingPrice: body.sellingPrice,
+      unit: body.unit,
+      supplier: body.supplier || undefined,
+      expirationDate: body.expirationDate || undefined,
+      actorUserId: String(actor._id),
+      actorName: actor.name,
+      actorRole: actor.role,
+    });
+    res.status(201).json(created);
+  } catch (err) {
+    handleRouteError(res, err, 400);
+  }
+});
+
+app.patch("/api/products/:id", requireAuth, async (req, res) => {
+  try {
+    const body = productUpsertSchema.omit({ quantity: true }).parse(req.body);
+    const actor = req.authUser!;
+    const convex = createConvexClient();
+    const updated = await convex.mutation(convexRefs.products.update, {
+      productId: req.params.id,
+      name: body.name,
+      sku: body.sku,
+      categoryName: body.categoryName,
+      minStockLevel: body.minStockLevel,
+      costPrice: body.costPrice,
+      sellingPrice: body.sellingPrice,
+      unit: body.unit,
+      supplier: body.supplier || undefined,
+      expirationDate: body.expirationDate || undefined,
+      actorUserId: String(actor._id),
+      actorName: actor.name,
+      actorRole: actor.role,
+    });
+    res.json(updated);
+  } catch (err) {
+    handleRouteError(res, err, 400);
+  }
+});
+
+app.post("/api/products/:id/archive", requireAuth, async (req, res) => {
+  try {
+    const actor = req.authUser!;
+    const convex = createConvexClient();
+    const result = await convex.mutation(convexRefs.products.archive, {
+      productId: req.params.id,
+      actorUserId: String(actor._id),
+      actorName: actor.name,
+      actorRole: actor.role,
+    });
+    res.json(result);
+  } catch (err) {
+    handleRouteError(res, err, 400);
+  }
+});
+
+app.post("/api/products/:id/restore", requireAuth, async (req, res) => {
+  try {
+    const actor = req.authUser!;
+    const convex = createConvexClient();
+    const result = await convex.mutation(convexRefs.products.restore, {
+      productId: req.params.id,
+      actorUserId: String(actor._id),
+      actorName: actor.name,
+      actorRole: actor.role,
+    });
+    res.json(result);
+  } catch (err) {
+    handleRouteError(res, err, 400);
+  }
+});
+
+const adjustmentSchema = z.object({
+  adjustmentType: z.enum(["add", "subtract", "set"]),
+  quantity: z.number().int().nonnegative(),
+  reason: z.string().trim().min(3).max(200),
+});
+
+app.post("/api/products/:id/adjust", requireAuth, async (req, res) => {
+  try {
+    const body = adjustmentSchema.parse(req.body);
+    const actor = req.authUser!;
+    const convex = createConvexClient();
+    const result = await convex.mutation(convexRefs.products.adjustInventory, {
+      productId: req.params.id,
+      adjustmentType: body.adjustmentType,
+      quantity: body.quantity,
+      reason: body.reason,
+      source: "manual",
+      actorUserId: String(actor._id),
+      actorName: actor.name,
+      actorRole: actor.role,
+    });
+    res.json(result);
+  } catch (err) {
+    handleRouteError(res, err, 400);
+  }
+});
+
+// ---------- SALES ----------
+app.get("/api/sales", requireAuth, async (req, res) => {
+  try {
+    const period = typeof req.query.period === "string" ? req.query.period : "monthly";
+    const startDate = typeof req.query.startDate === "string" ? req.query.startDate : undefined;
+    const endDate = typeof req.query.endDate === "string" ? req.query.endDate : undefined;
+    const convex = createConvexClient();
+    const [sales, summary] = await Promise.all([
+      convex.query(convexRefs.sales.list, { period, startDate, endDate }),
+      convex.query(convexRefs.sales.getSummary, { period, startDate, endDate }),
+    ]);
+    res.json({ sales, summary });
+  } catch (err) {
+    handleRouteError(res, err, 500);
+  }
+});
+
+const recordSaleSchema = z.object({
+  items: z
+    .array(
+      z.object({
+        productId: z.string().min(1),
+        quantity: z.number().int().positive(),
+      })
+    )
+    .min(1),
+  paymentMethod: z.enum(["cash", "gcash", "card", "bank_transfer"]),
+  customerNote: z.string().trim().max(200).optional(),
+});
+
+app.post("/api/sales", requireAuth, async (req, res) => {
+  try {
+    const body = recordSaleSchema.parse(req.body);
+    const actor = req.authUser!;
+    const convex = createConvexClient();
+    const created = await convex.mutation(convexRefs.sales.recordSale, {
+      items: body.items,
+      paymentMethod: body.paymentMethod,
+      customerNote: body.customerNote || undefined,
+      actorUserId: String(actor._id),
+      actorName: actor.name,
+      actorRole: actor.role,
+    });
+    res.status(201).json(created);
+  } catch (err) {
+    handleRouteError(res, err, 400);
+  }
+});
+
+// ---------- EXPENSES ----------
+app.get("/api/expenses", requireAuth, async (_req, res) => {
+  try {
+    const convex = createConvexClient();
+    const data = await convex.query(convexRefs.expenses.list, {});
+    res.json(data);
+  } catch (err) {
+    handleRouteError(res, err, 500);
+  }
+});
+
+const expenseSchema = z.object({
+  title: z.string().trim().min(2).max(120),
+  category: z.string().trim().min(2).max(60),
+  amount: z.number().positive(),
+  expenseDate: z.string().trim().min(8).max(20),
+  notes: z.string().trim().max(250).optional(),
+});
+
+app.post("/api/expenses", requireAuth, async (req, res) => {
+  try {
+    const body = expenseSchema.parse(req.body);
+    const actor = req.authUser!;
+    const convex = createConvexClient();
+    const created = await convex.mutation(convexRefs.expenses.create, {
+      ...body,
+      notes: body.notes || undefined,
+      actorUserId: String(actor._id),
+      actorName: actor.name,
+      actorRole: actor.role,
+    });
+    res.status(201).json(created);
+  } catch (err) {
+    handleRouteError(res, err, 400);
+  }
+});
+
+// ---------- INVESTMENTS ----------
+app.get("/api/investments", requireAuth, async (_req, res) => {
+  try {
+    const convex = createConvexClient();
+    const data = await convex.query(convexRefs.investments.list, {});
+    res.json(data);
+  } catch (err) {
+    handleRouteError(res, err, 500);
+  }
+});
+
+const investmentSchema = z.object({
+  investorOrSource: z.string().trim().min(2).max(120),
+  amount: z.number().positive(),
+  description: z.string().trim().min(2).max(250),
+  investmentDate: z.string().trim().min(8).max(20),
+});
+
+app.post("/api/investments", requireAuth, async (req, res) => {
+  try {
+    const body = investmentSchema.parse(req.body);
+    const actor = req.authUser!;
+    const convex = createConvexClient();
+    const created = await convex.mutation(convexRefs.investments.create, {
+      ...body,
+      actorUserId: String(actor._id),
+      actorName: actor.name,
+      actorRole: actor.role,
+    });
+    res.status(201).json(created);
+  } catch (err) {
+    handleRouteError(res, err, 400);
+  }
+});
+
+// ---------- LOGS & ARCHIVE ----------
+app.get("/api/logs/activity", requireAuth, async (req, res) => {
+  try {
+    const aiOnly = req.query.aiOnly === "true";
+    const convex = createConvexClient();
+    const logs = await convex.query(convexRefs.logs.listActivityLogs, { aiOnly });
+    res.json({ logs });
+  } catch (err) {
+    handleRouteError(res, err, 500);
+  }
+});
+
+app.get("/api/logs/archive", requireAuth, async (_req, res) => {
+  try {
+    const convex = createConvexClient();
+    const archive = await convex.query(convexRefs.logs.listArchivedRecords, {});
+    res.json(archive);
+  } catch (err) {
+    handleRouteError(res, err, 500);
+  }
+});
+
+// ---------- USER MANAGEMENT (SUPERADMIN ONLY) ----------
+app.get("/api/users", requireAuth, requireSuperadmin, async (_req, res) => {
+  try {
+    const convex = createConvexClient();
+    const users = await convex.query(convexRefs.users.listUsers, {});
+    res.json({ users });
+  } catch (err) {
+    handleRouteError(res, err, 500);
+  }
+});
+
+const createUserSchema = z.object({
+  name: z.string().trim().min(2).max(80),
+  email: z.string().trim().email(),
+  password: z.string().min(8).max(128),
+  role: z.enum(["SUPERADMIN", "ADMIN"]),
+});
+
+app.post("/api/users", requireAuth, requireSuperadmin, async (req, res) => {
+  try {
+    const body = createUserSchema.parse(req.body);
+    const passwordHash = await hashPassword(body.password);
+    const actor = req.authUser!;
+    const convex = createConvexClient();
+    const created = await convex.mutation(convexRefs.users.createAccount, {
+      name: body.name,
+      email: body.email,
+      passwordHash,
+      role: body.role,
+      actorUserId: String(actor._id),
+      actorName: actor.name,
+      actorRole: actor.role,
+    });
+    res.status(201).json({ user: created });
+  } catch (err) {
+    handleRouteError(res, err, 400);
+  }
+});
+
+const updateStatusSchema = z.object({
+  status: z.enum(["active", "disabled"]),
+});
+
+app.patch("/api/users/:id/status", requireAuth, requireSuperadmin, async (req, res) => {
+  try {
+    const body = updateStatusSchema.parse(req.body);
+    const actor = req.authUser!;
+    const convex = createConvexClient();
+    const result = await convex.mutation(convexRefs.users.updateAccountStatus, {
+      targetUserId: req.params.id,
+      status: body.status,
+      actorUserId: String(actor._id),
+      actorName: actor.name,
+      actorRole: actor.role,
+    });
+    res.json(result);
+  } catch (err) {
+    handleRouteError(res, err, 400);
+  }
+});
+
+// ---------- AI ASSISTANT + MCP ORCHESTRATOR ----------
+app.get("/api/ai/status", requireAuth, async (_req, res) => {
+  const discovery = await discoverMcpTools(resolveMcpServerUrl());
+  res.json({
+    geminiConfigured: Boolean((process.env.GEMINI_API_KEY || "").trim()),
+    convexConfigured: isConvexConfigured(),
+    ...discovery,
+  });
+});
+
+const chatRequestSchema = z.object({
+  messages: z
+    .array(
+      z.object({
+        role: z.enum(["user", "assistant"]),
+        content: z.string().min(1).max(4000),
+      })
+    )
+    .min(1),
+});
+
+app.post("/api/ai/chat", requireAuth, async (req, res) => {
+  try {
+    const body = chatRequestSchema.parse(req.body);
+    const result = await runAgentChat(body.messages as AgentChatMessage[], req.authUser!);
+    res.json(result);
+  } catch (err) {
+    handleRouteError(res, err, 500);
+  }
+});
+
+const confirmRequestSchema = z.object({
+  confirmationId: z.string().min(1),
+  toolName: z.literal("create_inventory_adjustment"),
+  productId: z.string().min(1),
+  productName: z.string().min(1),
+  sku: z.string().min(1),
+  unit: z.string().min(1),
+  currentQuantity: z.number(),
+  adjustmentType: z.enum(["add", "subtract", "set"]),
+  quantity: z.number().int().nonnegative(),
+  projectedQuantity: z.number(),
+  reason: z.string().min(1),
+});
+
+app.post("/api/ai/confirm", requireAuth, async (req, res) => {
+  try {
+    const body = confirmRequestSchema.parse(req.body);
+    const result = await confirmAgentAdjustment(
+      body as PendingAdjustmentConfirmation,
+      req.authUser!
+    );
+    res.json(result);
+  } catch (err) {
+    handleRouteError(res, err, 400);
+  }
+});
+
+// ---------- VITE / STATIC HOSTING ----------
+async function startServer() {
+  if (process.env.NODE_ENV !== "production") {
+    const vite = await createViteServer({
+      server: { middlewareMode: true },
+      appType: "spa",
+    });
+    app.use(vite.middlewares);
+  } else {
+    const distPath = path.resolve(__dirname, "dist");
+    app.use(express.static(distPath));
+    app.get("*", (_req, res) => {
+      res.sendFile(path.join(distPath, "index.html"));
+    });
+  }
+
+  const server = app.listen(PORT, "0.0.0.0", () => {
+    console.log("CINI FIX AI is ready:");
+    console.log(`  Local:   http://localhost:${PORT}`);
+
+    const networkAddresses = Object.values(os.networkInterfaces())
+      .flatMap((interfaces) => interfaces ?? [])
+      .filter((address) => address.family === "IPv4" && !address.internal)
+      .map((address) => address.address);
+
+    if (networkAddresses.length > 0) {
+      for (const address of networkAddresses) {
+        console.log(`  Network: http://${address}:${PORT}`);
+      }
+    } else {
+      console.log("  Network: no LAN IPv4 address detected");
+    }
+  });
+
+  server.on("error", (err: NodeJS.ErrnoException) => {
+    if (err.code === "EADDRINUSE") {
+      console.error(`Port ${PORT} is already in use. Stop the existing server or set PORT to another port.`);
+      process.exitCode = 1;
+      return;
+    }
+    console.error("Failed to listen for requests:", err);
+    process.exitCode = 1;
+  });
+}
+
+startServer().catch((err) => {
+  console.error("Failed to start CINI FIX AI server:", err);
+  process.exit(1);
+});

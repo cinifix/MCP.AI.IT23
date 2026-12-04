@@ -1,0 +1,6 @@
+{
+  "name": "CINI FIX AI",
+  "description": "Agentic AI-powered inventory management platform using Model Context Protocol (MCP), Gemini, and Convex.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

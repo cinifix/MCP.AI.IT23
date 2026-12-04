@@ -1,0 +1,59 @@
+@import "tailwindcss";
+
+@layer base {
+  :root {
+    --bg-ink: #0A0910;
+    --surface-dark: #14121A;
+    --surface-elevated: #191720;
+    --border-hairline: #302B38;
+    --accent-lilac: #C9B6FF;
+    --accent-orange: #FF5B1F;
+    --text-primary: #FFFFFF;
+    --text-secondary: #A6A2AE;
+    --text-muted: #77717F;
+    --semantic-success: #68C99A;
+    --semantic-warning: #F4C76A;
+    --semantic-danger: #FF5B5B;
+  }
+
+  html,
+  body {
+    background-color: #0A0910;
+    color: #FFFFFF;
+    font-family: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, sans-serif;
+    letter-spacing: 0.005em;
+  }
+
+  h1, h2, h3, h4, .font-display {
+    font-family: "Outfit", "Plus Jakarta Sans", sans-serif;
+    text-wrap: balance;
+  }
+
+  .font-mono-num {
+    font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Subtle editorial dark scrollbar */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: #0A0910;
+}
+
+::-webkit-scrollbar-thumb {
+  background: #302B38;
+  border-radius: 3px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: #463F52;
+}
