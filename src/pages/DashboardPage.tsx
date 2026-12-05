@@ -1,10 +1,59 @@
 import { useCallback, useEffect, useState } from "react";
-import { ArrowUpRight, Bot, Database, RefreshCw } from "lucide-react";
+import { ArrowLeft, ArrowRight, ArrowUpRight, Bot, Database, RefreshCw } from "lucide-react";
 import { api } from "../services/api";
 import type { AppPage, DashboardOverview } from "../types";
 import { formatDateTime, formatPHP, formatShortDate } from "../utils/format";
 import { MetricCard } from "../components/ui/MetricCard";
 import { SalesChart } from "../components/ui/SalesChart";
+
+const DASHBOARD_PAGE_SIZE = 5;
+
+function DashboardPagination({
+  page,
+  total,
+  onPageChange,
+}: {
+  page: number;
+  total: number;
+  onPageChange: (page: number) => void;
+}) {
+  const pageCount = Math.ceil(total / DASHBOARD_PAGE_SIZE);
+  if (pageCount <= 1) return null;
+
+  const firstRow = page * DASHBOARD_PAGE_SIZE + 1;
+  const lastRow = Math.min(firstRow + DASHBOARD_PAGE_SIZE - 1, total);
+
+  return (
+    <div className="flex items-center justify-between gap-3 border-t border-[#302B38] px-5 py-3">
+      <span className="text-[11px] text-[#77717F]">
+        Showing {firstRow}–{lastRow} of {total}
+      </span>
+      <div className="flex items-center gap-2">
+        <button
+          type="button"
+          onClick={() => onPageChange(page - 1)}
+          disabled={page === 0}
+          aria-label="Previous page"
+          className="rounded border border-[#302B38] p-1.5 text-[#A6A2AE] hover:bg-[#191720] hover:text-white disabled:cursor-not-allowed disabled:opacity-40"
+        >
+          <ArrowLeft className="h-3.5 w-3.5" />
+        </button>
+        <span className="min-w-12 text-center text-[11px] text-[#A6A2AE]">
+          {page + 1} / {pageCount}
+        </span>
+        <button
+          type="button"
+          onClick={() => onPageChange(page + 1)}
+          disabled={page >= pageCount - 1}
+          aria-label="Next page"
+          className="rounded border border-[#302B38] p-1.5 text-[#A6A2AE] hover:bg-[#191720] hover:text-white disabled:cursor-not-allowed disabled:opacity-40"
+        >
+          <ArrowRight className="h-3.5 w-3.5" />
+        </button>
+      </div>
+    </div>
+  );
+}
 
 export function DashboardPage({
   onNavigate,
@@ -17,6 +66,33 @@ export function DashboardPage({
   const [data, setData] = useState<DashboardOverview | null>(null);
   const [loading, setLoading] = useState(true);
   const [seeding, setSeeding] = useState(false);
+  const [restockPage, setRestockPage] = useState(0);
+  const [activityPage, setActivityPage] = useState(0);
+
+  const restockQueue = data
+    ? [
+        ...data.lowStockProducts.map((product) => ({ product, type: "low-stock" as const })),
+        ...data.expiringProducts
+          .filter((expiring) => !data.lowStockProducts.some((lowStock) => lowStock._id === expiring._id))
+          .map((product) => ({ product, type: "expiring" as const })),
+      ]
+    : [];
+
+  const recentActivity = data
+    ? [
+        ...data.recentTransactions.map((item) => ({ type: "sale" as const, item })),
+        ...data.recentInventoryActivities.map((item) => ({ type: "adjustment" as const, item })),
+      ].sort((a, b) => b.item.createdAt - a.item.createdAt)
+    : [];
+
+  const safeRestockPage = Math.min(
+    restockPage,
+    Math.max(0, Math.ceil(restockQueue.length / DASHBOARD_PAGE_SIZE) - 1)
+  );
+  const safeActivityPage = Math.min(
+    activityPage,
+    Math.max(0, Math.ceil(recentActivity.length / DASHBOARD_PAGE_SIZE) - 1)
+  );
 
   const loadDashboard = useCallback(async () => {
     setLoading(true);
@@ -37,6 +113,11 @@ export function DashboardPage({
   useEffect(() => {
     void loadDashboard();
   }, [loadDashboard]);
+
+  useEffect(() => {
+    setRestockPage(0);
+    setActivityPage(0);
+  }, [period]);
 
   const handleSeed = async () => {
     setSeeding(true);
@@ -285,7 +366,7 @@ export function DashboardPage({
               </button>
             </div>
 
-            {data.lowStockProducts.length === 0 && data.expiringProducts.length === 0 ? (
+            {restockQueue.length === 0 ? (
               <div className="p-6 text-xs text-[#77717F]">
                 All active products are above minimum stock levels and beyond the 30-day
                 expiration window.
@@ -302,50 +383,40 @@ export function DashboardPage({
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-[#302B38] text-xs">
-                    {data.lowStockProducts.slice(0, 5).map((p) => (
-                      <tr key={`low-${p._id}`} className="hover:bg-[#191720]/70">
-                        <td className="py-3 px-6">
-                          <p className="font-medium text-white">{p.name}</p>
-                          <p className="text-[#77717F] font-mono-num">
-                            {p.sku} · {p.categoryName}
-                          </p>
-                        </td>
-                        <td className="py-3 px-4 text-right font-mono-num tabular-nums text-[#FF5B1F] font-medium">
-                          {p.quantity}
-                        </td>
-                        <td className="py-3 px-4 text-right font-mono-num tabular-nums text-[#A6A2AE]">
-                          {p.minStockLevel}
-                        </td>
-                        <td className="py-3 px-6 text-right font-mono-num tabular-nums text-[#A6A2AE]">
-                          {formatShortDate(p.expirationDate)}
-                        </td>
-                      </tr>
-                    ))}
-                    {data.expiringProducts
-                      .filter((ep) => !data.lowStockProducts.some((lp) => lp._id === ep._id))
-                      .slice(0, 3)
-                      .map((p) => (
-                        <tr key={`exp-${p._id}`} className="hover:bg-[#191720]/70">
+                    {restockQueue
+                      .slice(
+                        safeRestockPage * DASHBOARD_PAGE_SIZE,
+                        (safeRestockPage + 1) * DASHBOARD_PAGE_SIZE
+                      )
+                      .map(({ product, type }) => (
+                        <tr key={`${type}-${product._id}`} className="hover:bg-[#191720]/70">
                           <td className="py-3 px-6">
-                            <p className="font-medium text-white">{p.name}</p>
-                            <p className="text-[#F4C76A] font-mono-num">
-                              Expiring soon · {p.sku}
+                            <p className="font-medium text-white">{product.name}</p>
+                            <p className={`${type === "expiring" ? "text-[#F4C76A]" : "text-[#77717F]"} font-mono-num`}>
+                              {type === "expiring" ? "Expiring soon | " : ""}{product.sku} | {product.categoryName}
                             </p>
                           </td>
-                          <td className="py-3 px-4 text-right font-mono-num tabular-nums text-white">
-                            {p.quantity}
+                          <td className={`py-3 px-4 text-right font-mono-num tabular-nums ${type === "low-stock" ? "text-[#FF5B1F]" : "text-white"} font-medium`}>
+                            {product.quantity}
                           </td>
                           <td className="py-3 px-4 text-right font-mono-num tabular-nums text-[#A6A2AE]">
-                            {p.minStockLevel}
+                            {product.minStockLevel}
                           </td>
-                          <td className="py-3 px-6 text-right font-mono-num tabular-nums text-[#F4C76A]">
-                            {formatShortDate(p.expirationDate)}
+                          <td className={`py-3 px-6 text-right font-mono-num tabular-nums ${type === "expiring" ? "text-[#F4C76A]" : "text-[#A6A2AE]"}`}>
+                            {formatShortDate(product.expirationDate)}
                           </td>
                         </tr>
                       ))}
                   </tbody>
                 </table>
               </div>
+            )}
+            {restockQueue.length > 0 && (
+              <DashboardPagination
+                page={safeRestockPage}
+                total={restockQueue.length}
+                onPageChange={setRestockPage}
+              />
             )}
           </div>
 
@@ -369,57 +440,56 @@ export function DashboardPage({
               </button>
             </div>
 
-            {data.recentTransactions.length === 0 &&
-            data.recentInventoryActivities.length === 0 ? (
+            {recentActivity.length === 0 ? (
               <div className="p-6 text-xs text-[#77717F]">
                 No transactions or stock movements recorded yet.
               </div>
             ) : (
               <div className="divide-y divide-[#302B38]">
-                {data.recentTransactions.slice(0, 4).map((tx) => (
-                  <div
-                    key={tx._id}
-                    className="px-6 py-3 flex items-center justify-between gap-4 hover:bg-[#191720]/70"
-                  >
-                    <div className="min-w-0">
-                      <p className="text-xs font-medium text-white truncate">
-                        Sale {tx.saleNumber}
-                      </p>
-                      <p className="text-[11px] text-[#77717F] mt-0.5">
-                        {tx.itemCount} items · {tx.paymentMethod.toUpperCase()} ·{" "}
-                        {formatDateTime(tx.createdAt)}
-                      </p>
-                    </div>
-                    <p className="text-xs font-semibold text-[#68C99A] font-mono-num tabular-nums shrink-0">
-                      +{formatPHP(tx.totalAmount)}
-                    </p>
-                  </div>
-                ))}
+                {recentActivity
+                  .slice(
+                    safeActivityPage * DASHBOARD_PAGE_SIZE,
+                    (safeActivityPage + 1) * DASHBOARD_PAGE_SIZE
+                  )
+                  .map((entry) => {
+                    if (entry.type === "sale") {
+                      const tx = entry.item;
+                      return (
+                        <div key={`sale-${tx._id}`} className="px-6 py-3 flex items-center justify-between gap-4 hover:bg-[#191720]/70">
+                          <div className="min-w-0">
+                            <p className="text-xs font-medium text-white truncate">Sale {tx.saleNumber}</p>
+                            <p className="text-[11px] text-[#77717F] mt-0.5">
+                              {tx.itemCount} items | {tx.paymentMethod.toUpperCase()} | {formatDateTime(tx.createdAt)}
+                            </p>
+                          </div>
+                          <p className="text-xs font-semibold text-[#68C99A] font-mono-num tabular-nums shrink-0">+{formatPHP(tx.totalAmount)}</p>
+                        </div>
+                      );
+                    }
 
-                {data.recentInventoryActivities.slice(0, 4).map((adj) => (
-                  <div
-                    key={adj._id}
-                    className="px-6 py-3 flex items-center justify-between gap-4 hover:bg-[#191720]/70"
-                  >
-                    <div className="min-w-0">
-                      <p className="text-xs font-medium text-white truncate">
-                        {adj.productName}
-                      </p>
-                      <p className="text-[11px] text-[#77717F] mt-0.5 truncate">
-                        {adj.source === "ai_mcp" ? "AI MCP" : "Manual"} · {adj.reason} ·{" "}
-                        {formatDateTime(adj.createdAt)}
-                      </p>
-                    </div>
-                    <p
-                      className={`text-xs font-semibold font-mono-num tabular-nums shrink-0 ${
-                        adj.quantityDelta >= 0 ? "text-[#C9B6FF]" : "text-[#F4C76A]"
-                      }`}
-                    >
-                      {adj.quantityDelta >= 0 ? `+${adj.quantityDelta}` : adj.quantityDelta} units
-                    </p>
-                  </div>
-                ))}
+                    const adjustment = entry.item;
+                    return (
+                      <div key={`adjustment-${adjustment._id}`} className="px-6 py-3 flex items-center justify-between gap-4 hover:bg-[#191720]/70">
+                        <div className="min-w-0">
+                          <p className="text-xs font-medium text-white truncate">{adjustment.productName}</p>
+                          <p className="text-[11px] text-[#77717F] mt-0.5 truncate">
+                            {adjustment.source === "ai_mcp" ? "AI MCP" : "Manual"} | {adjustment.reason} | {formatDateTime(adjustment.createdAt)}
+                          </p>
+                        </div>
+                        <p className={`text-xs font-semibold font-mono-num tabular-nums shrink-0 ${adjustment.quantityDelta >= 0 ? "text-[#C9B6FF]" : "text-[#F4C76A]"}`}>
+                          {adjustment.quantityDelta >= 0 ? `+${adjustment.quantityDelta}` : adjustment.quantityDelta} units
+                        </p>
+                      </div>
+                    );
+                  })}
               </div>
+            )}
+            {recentActivity.length > 0 && (
+              <DashboardPagination
+                page={safeActivityPage}
+                total={recentActivity.length}
+                onPageChange={setActivityPage}
+              />
             )}
           </div>
         </div>

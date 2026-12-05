@@ -1,10 +1,12 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
-import { Plus, Trash2 } from "lucide-react";
+import { ArrowLeft, ArrowRight, Plus, Trash2 } from "lucide-react";
 import { api } from "../services/api";
 import type { Product, Sale, SalesSummary } from "../types";
 import { formatDateTime, formatPHP } from "../utils/format";
 import { MetricCard } from "../components/ui/MetricCard";
 import { Modal } from "../components/ui/Modal";
+
+const SALES_PAGE_SIZE = 10;
 
 export function SalesPage({
   onNotify,
@@ -16,6 +18,7 @@ export function SalesPage({
   const [summary, setSummary] = useState<SalesSummary | null>(null);
   const [products, setProducts] = useState<Product[]>([]);
   const [loading, setLoading] = useState(true);
+  const [currentPage, setCurrentPage] = useState(0);
 
   // Record Sale Modal
   const [modalOpen, setModalOpen] = useState(false);
@@ -46,6 +49,17 @@ export function SalesPage({
   useEffect(() => {
     void loadData();
   }, [loadData]);
+
+  useEffect(() => {
+    setCurrentPage(0);
+  }, [period]);
+
+  const pageCount = Math.ceil(sales.length / SALES_PAGE_SIZE);
+  const safePage = Math.min(currentPage, Math.max(0, pageCount - 1));
+  const visibleSales = sales.slice(
+    safePage * SALES_PAGE_SIZE,
+    (safePage + 1) * SALES_PAGE_SIZE
+  );
 
   const openSaleModal = () => {
     if (products.length === 0) {
@@ -184,7 +198,7 @@ export function SalesPage({
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[#302B38] text-xs">
-                  {sales.map((sale) => (
+                  {visibleSales.map((sale) => (
                     <tr key={sale._id} className="hover:bg-[#191720]/70">
                       <td className="py-3 px-6">
                         <p className="font-mono-num font-medium text-white">
@@ -212,6 +226,37 @@ export function SalesPage({
                   ))}
                 </tbody>
               </table>
+            </div>
+          )}
+          {!loading && sales.length > 0 && pageCount > 1 && (
+            <div className="flex items-center justify-between gap-3 border-t border-[#302B38] px-5 py-3">
+              <span className="text-[11px] text-[#77717F]">
+                Showing {safePage * SALES_PAGE_SIZE + 1}–
+                {Math.min((safePage + 1) * SALES_PAGE_SIZE, sales.length)} of {sales.length} sales
+              </span>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setCurrentPage(safePage - 1)}
+                  disabled={safePage === 0}
+                  aria-label="Previous sales page"
+                  className="rounded border border-[#302B38] p-1.5 text-[#A6A2AE] hover:bg-[#191720] hover:text-white disabled:cursor-not-allowed disabled:opacity-40"
+                >
+                  <ArrowLeft className="h-3.5 w-3.5" />
+                </button>
+                <span className="min-w-12 text-center text-[11px] text-[#A6A2AE]">
+                  {safePage + 1} / {pageCount}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setCurrentPage(safePage + 1)}
+                  disabled={safePage >= pageCount - 1}
+                  aria-label="Next sales page"
+                  className="rounded border border-[#302B38] p-1.5 text-[#A6A2AE] hover:bg-[#191720] hover:text-white disabled:cursor-not-allowed disabled:opacity-40"
+                >
+                  <ArrowRight className="h-3.5 w-3.5" />
+                </button>
+              </div>
             </div>
           )}
         </div>

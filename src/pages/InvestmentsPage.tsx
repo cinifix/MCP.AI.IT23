@@ -1,10 +1,12 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
-import { Plus } from "lucide-react";
+import { ArrowLeft, ArrowRight, Plus } from "lucide-react";
 import { api } from "../services/api";
 import type { Investment } from "../types";
 import { formatPHP, formatShortDate } from "../utils/format";
 import { MetricCard } from "../components/ui/MetricCard";
 import { Modal } from "../components/ui/Modal";
+
+const INVESTMENT_PAGE_SIZE = 10;
 
 export function InvestmentsPage({
   onNotify,
@@ -14,6 +16,7 @@ export function InvestmentsPage({
   const [investments, setInvestments] = useState<Investment[]>([]);
   const [totalInvestments, setTotalInvestments] = useState(0);
   const [loading, setLoading] = useState(true);
+  const [currentPage, setCurrentPage] = useState(0);
 
   const [modalOpen, setModalOpen] = useState(false);
   const [investorOrSource, setInvestorOrSource] = useState("");
@@ -45,6 +48,13 @@ export function InvestmentsPage({
     void loadInvestments();
   }, [loadInvestments]);
 
+  const pageCount = Math.ceil(investments.length / INVESTMENT_PAGE_SIZE);
+  const safePage = Math.min(currentPage, Math.max(0, pageCount - 1));
+  const visibleInvestments = investments.slice(
+    safePage * INVESTMENT_PAGE_SIZE,
+    (safePage + 1) * INVESTMENT_PAGE_SIZE
+  );
+
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
     setSaving(true);
@@ -64,6 +74,7 @@ export function InvestmentsPage({
       setInvestorOrSource("");
       setAmount("");
       setDescription("");
+      setCurrentPage(0);
       await loadInvestments();
     } catch (err) {
       onNotify("error", "Save failed", err instanceof Error ? err.message : undefined);
@@ -141,7 +152,7 @@ export function InvestmentsPage({
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#302B38] text-xs">
-                {investments.map((inv) => (
+                {visibleInvestments.map((inv) => (
                   <tr key={inv._id} className="hover:bg-[#191720]/70">
                     <td className="py-3 px-6 font-medium text-white">
                       {inv.investorOrSource}
@@ -158,6 +169,37 @@ export function InvestmentsPage({
                 ))}
               </tbody>
             </table>
+          </div>
+        )}
+        {!loading && investments.length > 0 && pageCount > 1 && (
+          <div className="flex items-center justify-between gap-3 border-t border-[#302B38] px-5 py-3">
+            <span className="text-[11px] text-[#77717F]">
+              Showing {safePage * INVESTMENT_PAGE_SIZE + 1}–
+              {Math.min((safePage + 1) * INVESTMENT_PAGE_SIZE, investments.length)} of {investments.length} investments
+            </span>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setCurrentPage(safePage - 1)}
+                disabled={safePage === 0}
+                aria-label="Previous investment page"
+                className="rounded border border-[#302B38] p-1.5 text-[#A6A2AE] hover:bg-[#191720] hover:text-white disabled:cursor-not-allowed disabled:opacity-40"
+              >
+                <ArrowLeft className="h-3.5 w-3.5" />
+              </button>
+              <span className="min-w-12 text-center text-[11px] text-[#A6A2AE]">
+                {safePage + 1} / {pageCount}
+              </span>
+              <button
+                type="button"
+                onClick={() => setCurrentPage(safePage + 1)}
+                disabled={safePage >= pageCount - 1}
+                aria-label="Next investment page"
+                className="rounded border border-[#302B38] p-1.5 text-[#A6A2AE] hover:bg-[#191720] hover:text-white disabled:cursor-not-allowed disabled:opacity-40"
+              >
+                <ArrowRight className="h-3.5 w-3.5" />
+              </button>
+            </div>
           </div>
         )}
       </div>

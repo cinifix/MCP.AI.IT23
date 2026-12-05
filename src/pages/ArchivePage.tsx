@@ -51,7 +51,7 @@ export function ArchivePage({
           Archive Management
         </h1>
         <p className="text-sm text-[#A6A2AE] mt-1">
-          Review archived SKUs and restore deactivated records back into active catalog.
+          Review archived records and activity logs moved here after 30 days.
         </p>
       </div>
 
@@ -120,7 +120,7 @@ export function ArchivePage({
       {archiveEntries.length > 0 && (
         <div className="bg-[#14121A] border border-[#302B38] rounded-md overflow-hidden">
           <div className="px-6 py-4 border-b border-[#302B38]">
-            <h2 className="text-base font-semibold text-white">Archive Snapshot Ledger</h2>
+            <h2 className="text-base font-semibold text-white">Archived Records & Activity Logs</h2>
           </div>
           <div className="divide-y divide-[#302B38]">
             {archiveEntries.map((entry) => (

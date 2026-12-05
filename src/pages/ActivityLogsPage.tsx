@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { Search } from "lucide-react";
+import { ChevronLeft, ChevronRight, Search } from "lucide-react";
 import { api } from "../services/api";
 import type { ActivityLog } from "../types";
 import { formatDateTime } from "../utils/format";
@@ -13,6 +13,8 @@ export function ActivityLogsPage({
   const [aiOnly, setAiOnly] = useState(false);
   const [search, setSearch] = useState("");
   const [loading, setLoading] = useState(true);
+  const [page, setPage] = useState(0);
+  const pageSize = 10;
 
   const loadLogs = useCallback(async () => {
     setLoading(true);
@@ -43,6 +45,11 @@ export function ActivityLogsPage({
       l.userName.toLowerCase().includes(q)
     );
   });
+  const pageCount = Math.max(1, Math.ceil(filtered.length / pageSize));
+  const safePage = Math.min(page, pageCount - 1);
+  const visibleLogs = filtered.slice(safePage * pageSize, (safePage + 1) * pageSize);
+  const firstRow = filtered.length === 0 ? 0 : safePage * pageSize + 1;
+  const lastRow = Math.min((safePage + 1) * pageSize, filtered.length);
 
   return (
     <div className="space-y-6">
@@ -62,7 +69,10 @@ export function ActivityLogsPage({
             <input
               type="text"
               value={search}
-              onChange={(e) => setSearch(e.target.value)}
+              onChange={(e) => {
+                setSearch(e.target.value);
+                setPage(0);
+              }}
               placeholder="Filter logs..."
               className="pl-9 pr-3 py-2 bg-[#14121A] border border-[#302B38] rounded-md text-xs text-white placeholder-[#77717F] focus:outline-none focus:border-[#C9B6FF]"
             />
@@ -71,7 +81,10 @@ export function ActivityLogsPage({
           <div className="flex items-center p-1 bg-[#14121A] border border-[#302B38] rounded-md">
             <button
               type="button"
-              onClick={() => setAiOnly(false)}
+              onClick={() => {
+                setAiOnly(false);
+                setPage(0);
+              }}
               className={`px-3 py-1.5 text-xs font-medium rounded ${
                 !aiOnly ? "bg-[#191720] text-[#C9B6FF]" : "text-[#A6A2AE]"
               }`}
@@ -80,7 +93,10 @@ export function ActivityLogsPage({
             </button>
             <button
               type="button"
-              onClick={() => setAiOnly(true)}
+              onClick={() => {
+                setAiOnly(true);
+                setPage(0);
+              }}
               className={`px-3 py-1.5 text-xs font-medium rounded ${
                 aiOnly ? "bg-[#191720] text-[#C9B6FF]" : "text-[#A6A2AE]"
               }`}
@@ -115,7 +131,7 @@ export function ActivityLogsPage({
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#302B38] text-xs">
-                {filtered.map((log) => (
+                {visibleLogs.map((log) => (
                   <tr key={log._id} className="hover:bg-[#191720]/70">
                     <td className="py-3 px-6 font-mono-num text-[#A6A2AE] whitespace-nowrap">
                       {formatDateTime(log.createdAt)}
@@ -148,6 +164,36 @@ export function ActivityLogsPage({
                 ))}
               </tbody>
             </table>
+          </div>
+        )}
+        {!loading && filtered.length > 0 && (
+          <div className="flex flex-col gap-3 border-t border-[#302B38] px-6 py-3 sm:flex-row sm:items-center sm:justify-between">
+            <p className="text-xs text-[#77717F]">
+              Showing {firstRow}–{lastRow} of {filtered.length} rows
+            </p>
+            <div className="flex items-center justify-end gap-3">
+              <button
+                type="button"
+                onClick={() => setPage((current) => Math.max(0, current - 1))}
+                disabled={safePage === 0}
+                aria-label="Previous page"
+                className="rounded-md border border-[#302B38] p-2 text-[#A6A2AE] hover:text-white disabled:cursor-not-allowed disabled:opacity-40"
+              >
+                <ChevronLeft className="h-4 w-4" />
+              </button>
+              <span className="min-w-10 text-center text-xs text-[#A6A2AE]">
+                {safePage + 1} / {pageCount}
+              </span>
+              <button
+                type="button"
+                onClick={() => setPage((current) => Math.min(pageCount - 1, current + 1))}
+                disabled={safePage >= pageCount - 1}
+                aria-label="Next page"
+                className="rounded-md border border-[#302B38] p-2 text-[#A6A2AE] hover:text-white disabled:cursor-not-allowed disabled:opacity-40"
+              >
+                <ChevronRight className="h-4 w-4" />
+              </button>
+            </div>
           </div>
         )}
       </div>

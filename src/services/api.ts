@@ -14,11 +14,35 @@ import type {
   User,
 } from "../types";
 
-// Keep Bearer session token strictly in memory (never localStorage)
-let sessionToken: string | null = null;
+// Keep the token scoped to the current browser tab while allowing page refreshes.
+const SESSION_TOKEN_KEY = "cini-fix-ai.session-token";
+
+export class ApiError extends Error {
+  constructor(message: string, public readonly status: number) {
+    super(message);
+    this.name = "ApiError";
+  }
+}
+
+function readStoredSessionToken(): string | null {
+  try {
+    return typeof window === "undefined" ? null : window.sessionStorage.getItem(SESSION_TOKEN_KEY);
+  } catch {
+    return null;
+  }
+}
+
+let sessionToken: string | null = readStoredSessionToken();
 
 export function setAuthToken(token: string | null): void {
   sessionToken = token;
+  try {
+    if (typeof window === "undefined") return;
+    if (token) window.sessionStorage.setItem(SESSION_TOKEN_KEY, token);
+    else window.sessionStorage.removeItem(SESSION_TOKEN_KEY);
+  } catch {
+    // Authentication remains usable for the current page if browser storage is unavailable.
+  }
 }
 
 export function getAuthToken(): string | null {
@@ -46,12 +70,14 @@ async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
       typeof data?.error === "string"
         ? data.error
         : `Request failed with status ${res.status}`;
-    throw new Error(errMsg);
+    throw new ApiError(errMsg, res.status);
   }
   return data as T;
 }
 
 export const api = {
+  getCurrentUser: () => request<{ user: User }>("/api/auth/me"),
+
   getBootstrapStatus: () =>
     request<{
       convexConfigured: boolean;

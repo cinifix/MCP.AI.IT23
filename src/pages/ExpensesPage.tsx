@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
-import { Plus } from "lucide-react";
+import { ArrowLeft, ArrowRight, Plus } from "lucide-react";
 import { api } from "../services/api";
 import type { Expense } from "../types";
 import { formatPHP, formatShortDate } from "../utils/format";
@@ -17,6 +17,8 @@ const EXPENSE_CATEGORIES = [
   "Miscellaneous",
 ];
 
+const EXPENSE_PAGE_SIZE = 5;
+
 export function ExpensesPage({
   onNotify,
 }: {
@@ -28,6 +30,7 @@ export function ExpensesPage({
     Array<{ category: string; total: number }>
   >([]);
   const [loading, setLoading] = useState(true);
+  const [currentPage, setCurrentPage] = useState(0);
 
   const [modalOpen, setModalOpen] = useState(false);
   const [title, setTitle] = useState("");
@@ -61,6 +64,13 @@ export function ExpensesPage({
     void loadExpenses();
   }, [loadExpenses]);
 
+  const pageCount = Math.ceil(expenses.length / EXPENSE_PAGE_SIZE);
+  const safePage = Math.min(currentPage, Math.max(0, pageCount - 1));
+  const visibleExpenses = expenses.slice(
+    safePage * EXPENSE_PAGE_SIZE,
+    (safePage + 1) * EXPENSE_PAGE_SIZE
+  );
+
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
     setSaving(true);
@@ -77,6 +87,7 @@ export function ExpensesPage({
       setTitle("");
       setAmount("");
       setNotes("");
+      setCurrentPage(0);
       await loadExpenses();
     } catch (err) {
       onNotify("error", "Save failed", err instanceof Error ? err.message : undefined);
@@ -156,7 +167,7 @@ export function ExpensesPage({
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[#302B38] text-xs">
-                  {expenses.map((exp) => (
+                  {visibleExpenses.map((exp) => (
                     <tr key={exp._id} className="hover:bg-[#191720]/70">
                       <td className="py-3 px-6">
                         <p className="font-medium text-white">{exp.title}</p>
@@ -176,6 +187,37 @@ export function ExpensesPage({
                   ))}
                 </tbody>
               </table>
+            </div>
+          )}
+          {!loading && expenses.length > 0 && pageCount > 1 && (
+            <div className="flex items-center justify-between gap-3 border-t border-[#302B38] px-5 py-3">
+              <span className="text-[11px] text-[#77717F]">
+                Showing {safePage * EXPENSE_PAGE_SIZE + 1}–
+                {Math.min((safePage + 1) * EXPENSE_PAGE_SIZE, expenses.length)} of {expenses.length} expenses
+              </span>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setCurrentPage(safePage - 1)}
+                  disabled={safePage === 0}
+                  aria-label="Previous expense page"
+                  className="rounded border border-[#302B38] p-1.5 text-[#A6A2AE] hover:bg-[#191720] hover:text-white disabled:cursor-not-allowed disabled:opacity-40"
+                >
+                  <ArrowLeft className="h-3.5 w-3.5" />
+                </button>
+                <span className="min-w-12 text-center text-[11px] text-[#A6A2AE]">
+                  {safePage + 1} / {pageCount}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setCurrentPage(safePage + 1)}
+                  disabled={safePage >= pageCount - 1}
+                  aria-label="Next expense page"
+                  className="rounded border border-[#302B38] p-1.5 text-[#A6A2AE] hover:bg-[#191720] hover:text-white disabled:cursor-not-allowed disabled:opacity-40"
+                >
+                  <ArrowRight className="h-3.5 w-3.5" />
+                </button>
+              </div>
             </div>
           )}
         </div>

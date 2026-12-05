@@ -48,7 +48,7 @@ function createGeminiClient(): GoogleGenAI {
   const apiKey = (process.env.GEMINI_API_KEY || "").trim();
   if (!apiKey) {
     throw new Error(
-      "GEMINI_API_KEY is missing on the server. Add GEMINI_API_KEY in Settings > Secrets."
+      "GEMINI_API_KEY is missing on the server. Add it to the project root .env file, then restart the dev server."
     );
   }
   return new GoogleGenAI({
@@ -61,6 +61,35 @@ function createGeminiClient(): GoogleGenAI {
   });
 }
 
+function isTemporaryGeminiCapacityError(err: unknown): boolean {
+  const message = err instanceof Error ? err.message : String(err);
+  return message.includes("503") || message.includes("UNAVAILABLE") || /high demand|overloaded/i.test(message);
+}
+
+async function generateGeminiContentWithFallback(
+  ai: GoogleGenAI,
+  params: Parameters<GoogleGenAI["models"]["generateContent"]>[0]
+) {
+  try {
+    return await ai.models.generateContent(params);
+  } catch (primaryError) {
+    if (!isTemporaryGeminiCapacityError(primaryError)) throw primaryError;
+
+    try {
+      return await ai.models.generateContent({
+        ...params,
+        model: "gemini-3.8-flash",
+      });
+    } catch (fallbackError) {
+      const primaryMessage = primaryError instanceof Error ? primaryError.message : String(primaryError);
+      const fallbackMessage = fallbackError instanceof Error ? fallbackError.message : String(fallbackError);
+      throw new Error(
+        `Gemini is temporarily unavailable on both gemini-3.5-flash-lite and gemini-3.8-flash. Primary error: ${primaryMessage}. Fallback error: ${fallbackMessage}`
+      );
+    }
+  }
+}
+
 const SYSTEM_INSTRUCTION = `You are CINI FIX AI, the operations intelligence assistant for a Retail and Beverage Store using Philippine Peso (PHP / ₱).
 You interact with live business records exclusively through Model Context Protocol (MCP) tools connected to the store's Convex Cloud database.
 
@@ -71,7 +100,7 @@ Strict operational rules:
    - First call get_inventory with a searchQuery to find the exact productId and current stock level.
    - Then call create_inventory_adjustment with the exact productId, adjustmentType ("add", "subtract", or "set"), integer quantity, and a concise reason.
    - Note that the system automatically pauses create_inventory_adjustment to ask the user for explicit confirmation before mutating the database.
-4. Keep responses concise, structured, and business-ready with clear bullet points or compact tables when listing multiple products or sales metrics.
+4. Keep normal replies brief: answer in 1-3 short sentences or up to 5 bullets. For data fetches, show only the fields the user asked for and the most relevant figures. Give longer detail only when the user explicitly asks for it.
 5. If an MCP tool returns an error (such as disconnected MCP server or missing CONVEX_URL), report the exact operational cause honestly and never claim an action succeeded.`;
 
 export async function runAgentChat(
@@ -100,12 +129,13 @@ export async function runAgentChat(
   let stepCounter = 1;
 
   for (let iteration = 0; iteration < 6; iteration++) {
-    const response = await ai.models.generateContent({
-      model: "gemini-4-hydrogen",
+    const response = await generateGeminiContentWithFallback(ai, {
+      model: "gemini-3.5-flash-lite",
       contents,
       config: {
         systemInstruction: SYSTEM_INSTRUCTION,
         tools: [{ functionDeclarations: declarations }],
+        maxOutputTokens: 180,
       },
     });
 
@@ -380,11 +410,12 @@ export async function confirmAgentAdjustment(
 
   try {
     const ai = createGeminiClient();
-    const summaryResp = await ai.models.generateContent({
-      model: "gemini-4-hydrogen",
+    const summaryResp = await generateGeminiContentWithFallback(ai, {
+      model: "gemini-3.5-flash-lite",
       contents: `Summarize this confirmed MCP inventory adjustment clearly in 2-3 sentences using the exact database numbers returned below. Never invent fields.\n\nResult JSON:\n${exec.rawText}`,
       config: {
         systemInstruction: SYSTEM_INSTRUCTION,
+        maxOutputTokens: 100,
       },
     });
     return {

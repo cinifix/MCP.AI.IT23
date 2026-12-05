@@ -44,6 +44,57 @@ function createNewThread(): ConversationThread {
   };
 }
 
+function readSavedThreads(userId: string): {
+  threads: ConversationThread[];
+  activeThreadId: string;
+} {
+  const fallback = createNewThread();
+  try {
+    const serialized = window.localStorage.getItem(
+      `cini-fix-ai.ai-conversations.v1:${encodeURIComponent(userId)}`
+    );
+    if (!serialized) return { threads: [fallback], activeThreadId: fallback.id };
+
+    const saved = JSON.parse(serialized) as {
+      threads?: ConversationThread[];
+      activeThreadId?: string;
+    };
+    if (!Array.isArray(saved.threads)) {
+      return { threads: [fallback], activeThreadId: fallback.id };
+    }
+
+    const threads = saved.threads.filter(
+      (thread): thread is ConversationThread =>
+        Boolean(thread) &&
+        typeof thread.id === "string" &&
+        typeof thread.title === "string" &&
+        typeof thread.updatedAt === "number" &&
+        typeof thread.saved === "boolean" &&
+        Array.isArray(thread.messages)
+    );
+    const restoredThreads = threads.length > 0 ? threads : [fallback];
+    const activeThreadId = restoredThreads.some(
+      (thread) => thread.id === saved.activeThreadId
+    )
+      ? saved.activeThreadId!
+      : restoredThreads[0].id;
+    return { threads: restoredThreads, activeThreadId };
+  } catch {
+    return { threads: [fallback], activeThreadId: fallback.id };
+  }
+}
+
+function formatAiError(error: unknown): string {
+  const message = error instanceof Error ? error.message : "AI assistant request failed.";
+  if (/429|resource_exhausted|quota exceeded/i.test(message)) {
+    return "The Gemini API quota has been reached. Check your Google AI Studio plan or billing, then try again when the quota resets.";
+  }
+  if (/503|unavailable|high demand|overloaded/i.test(message)) {
+    return "Gemini is temporarily busy. Please try again shortly.";
+  }
+  return message.length > 600 ? `${message.slice(0, 600)}…` : message;
+}
+
 function FormattedMessageText({ text }: { text: string }) {
   const lines = text.split("\n");
   return (
@@ -52,7 +103,7 @@ function FormattedMessageText({ text }: { text: string }) {
         if (!line.trim()) return <div key={i} className="h-1" />;
         const segments = line.split(/(\*\*[^*]+\*\*)/g);
         return (
-          <p key={i} className="whitespace-pre-wrap">
+          <p key={i} className="whitespace-pre-wrap break-words [overflow-wrap:anywhere]">
             {segments.map((seg, j) => {
               if (seg.startsWith("**") && seg.endsWith("**")) {
                 return (
@@ -149,12 +200,15 @@ function TraceCollapsible({ trace }: { trace: McpTraceStep[] }) {
 }
 
 export function AiAssistantPage({
+  currentUserId,
   onNotify,
 }: {
+  currentUserId: string;
   onNotify: (type: "success" | "error" | "info", title: string, message?: string) => void;
 }) {
-  const [threads, setThreads] = useState<ConversationThread[]>(() => [createNewThread()]);
-  const [activeThreadId, setActiveThreadId] = useState<string>(() => threads[0].id);
+  const [initialThreads] = useState(() => readSavedThreads(currentUserId));
+  const [threads, setThreads] = useState<ConversationThread[]>(initialThreads.threads);
+  const [activeThreadId, setActiveThreadId] = useState<string>(initialThreads.activeThreadId);
   const [threadSearch, setThreadSearch] = useState("");
   const [savedOnly, setSavedOnly] = useState(false);
 
@@ -167,7 +221,18 @@ export function AiAssistantPage({
     Array<{ toolName: string; status: string; durationMs: number; at: number }>
   >([]);
 
-  const scrollEndRef = useRef<HTMLDivElement | null>(null);
+  const messagesContainerRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(
+        `cini-fix-ai.ai-conversations.v1:${encodeURIComponent(currentUserId)}`,
+        JSON.stringify({ threads, activeThreadId })
+      );
+    } catch {
+      onNotify("error", "Conversation storage is full", "Your chat history could not be saved in this browser.");
+    }
+  }, [activeThreadId, currentUserId, onNotify, threads]);
 
   const refreshMcpStatus = useCallback(async () => {
     try {
@@ -190,8 +255,9 @@ export function AiAssistantPage({
     threads.find((t) => t.id === activeThreadId) ?? threads[0];
 
   useEffect(() => {
-    scrollEndRef.current?.scrollIntoView({ behavior: "smooth" });
-  }, [activeThread?.messages.length, sending]);
+    const container = messagesContainerRef.current;
+    container?.scrollTo({ top: container.scrollHeight, behavior: "smooth" });
+  }, [activeThread?.messages.length, activeThreadId, sending]);
 
   const startNewThread = () => {
     const fresh = createNewThread();
@@ -233,7 +299,9 @@ export function AiAssistantPage({
     setSending(true);
 
     try {
-      const apiMessages = currentMessages.map((m) => ({
+      // Keep every turn in browser storage, but send only the latest context
+      // window to the model so older threads don't make each request slower.
+      const apiMessages = currentMessages.slice(-12).map((m) => ({
         role: m.role,
         content: m.content,
       }));
@@ -275,7 +343,7 @@ export function AiAssistantPage({
         )
       );
     } catch (err) {
-      const errMsg = err instanceof Error ? err.message : "AI assistant request failed.";
+      const errMsg = formatAiError(err);
       const errorTurn: ChatTurn = {
         id: `msg-${Date.now()}-err`,
         role: "assistant",
@@ -415,9 +483,9 @@ export function AiAssistantPage({
       </div>
 
       {/* 3-Pane Workspace */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 min-h-[680px]">
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 min-h-[680px] lg:h-[calc(100dvh-13rem)] lg:min-h-[520px]">
         {/* LEFT PANEL: Conversations */}
-        <div className="lg:col-span-3 bg-[#14121A] border border-[#302B38] rounded-md flex flex-col overflow-hidden">
+        <div className="lg:col-span-3 min-h-0 bg-[#14121A] border border-[#302B38] rounded-md flex flex-col overflow-hidden">
           <div className="p-3.5 border-b border-[#302B38] space-y-2.5">
             <button
               type="button"
@@ -461,7 +529,7 @@ export function AiAssistantPage({
             </div>
           </div>
 
-          <div className="flex-1 overflow-y-auto divide-y divide-[#302B38]">
+          <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain divide-y divide-[#302B38]">
             {visibleThreads.length === 0 ? (
               <p className="p-4 text-xs text-[#77717F]">No conversations found.</p>
             ) : (
@@ -510,7 +578,7 @@ export function AiAssistantPage({
         </div>
 
         {/* CENTER PANEL: Main Chat Area */}
-        <div className="lg:col-span-6 bg-[#14121A] border border-[#302B38] rounded-md flex flex-col overflow-hidden">
+        <div className="lg:col-span-6 min-h-0 bg-[#14121A] border border-[#302B38] rounded-md flex flex-col overflow-hidden">
           <div className="px-5 py-3.5 border-b border-[#302B38] flex items-center justify-between">
             <div className="flex items-center gap-2.5">
               <Bot className="w-4 h-4 text-[#C9B6FF]" />
@@ -523,7 +591,7 @@ export function AiAssistantPage({
             </div>
           </div>
 
-          <div className="flex-1 overflow-y-auto p-5 space-y-5">
+          <div ref={messagesContainerRef} className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-5 space-y-5">
             {activeThread.messages.length === 0 ? (
               <div className="py-6 space-y-6">
                 <div>
@@ -694,7 +762,6 @@ export function AiAssistantPage({
                 </p>
               </div>
             )}
-            <div ref={scrollEndRef} />
           </div>
 
           <form
@@ -721,7 +788,7 @@ export function AiAssistantPage({
         </div>
 
         {/* RIGHT PANEL: MCP Server Inspector */}
-        <div className="lg:col-span-3 bg-[#14121A] border border-[#302B38] rounded-md flex flex-col overflow-hidden">
+        <div className="lg:col-span-3 min-h-0 bg-[#14121A] border border-[#302B38] rounded-md flex flex-col overflow-hidden">
           <div className="px-4 py-3.5 border-b border-[#302B38] flex items-center justify-between">
             <p className="text-xs font-semibold text-white">MCP Runtime Inspector</p>
             <button
@@ -734,7 +801,7 @@ export function AiAssistantPage({
             </button>
           </div>
 
-          <div className="p-4 space-y-5 overflow-y-auto flex-1 text-xs">
+          <div className="min-h-0 p-4 space-y-5 overflow-y-auto overscroll-contain flex-1 text-xs">
             {/* Connection States */}
             <div className="space-y-2.5">
               <div className="p-3 rounded bg-[#0A0910] border border-[#302B38] space-y-1">

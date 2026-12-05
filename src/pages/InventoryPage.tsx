@@ -1,9 +1,38 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
-import { Archive, Edit3, Plus, Search, SlidersHorizontal } from "lucide-react";
+import { Archive, ArrowLeft, ArrowRight, Download, Edit3, Plus, Search, SlidersHorizontal } from "lucide-react";
 import { api } from "../services/api";
 import type { Category, Product } from "../types";
 import { formatPHP, formatShortDate, getStockStatusMeta } from "../utils/format";
 import { Modal } from "../components/ui/Modal";
+import { openInventoryPdf } from "../utils/inventoryPdf";
+
+const INVENTORY_PAGE_SIZE = 10;
+type InventoryDownloadFilter = "all" | "in_stock" | "low_stock" | "out_of_stock" | "expiring_soon";
+
+const INVENTORY_DOWNLOAD_OPTIONS: Array<{ id: InventoryDownloadFilter; label: string; description: string }> = [
+  { id: "all", label: "All products", description: "Every active product in the catalog" },
+  { id: "in_stock", label: "In stock", description: "Stock is above its minimum level" },
+  { id: "low_stock", label: "Low stock", description: "Positive stock at or below the minimum" },
+  { id: "out_of_stock", label: "Out of stock", description: "No units currently available" },
+  { id: "expiring_soon", label: "Expiring soon", description: "Products expiring within 30 days" },
+];
+
+function filterInventoryProducts(products: Product[], filter: InventoryDownloadFilter): Product[] {
+  switch (filter) {
+    case "in_stock":
+      return products.filter((product) => product.quantity > product.minStockLevel);
+    case "low_stock":
+      return products.filter(
+        (product) => product.quantity > 0 && product.quantity <= product.minStockLevel
+      );
+    case "out_of_stock":
+      return products.filter((product) => product.quantity <= 0);
+    case "expiring_soon":
+      return products.filter((product) => product.isExpiringSoon);
+    default:
+      return products;
+  }
+}
 
 export function InventoryPage({
   onOpenProduct,
@@ -19,6 +48,9 @@ export function InventoryPage({
   const [search, setSearch] = useState("");
   const [categoryFilter, setCategoryFilter] = useState("all");
   const [statusFilter, setStatusFilter] = useState("all");
+  const [currentPage, setCurrentPage] = useState(0);
+  const [downloadModalOpen, setDownloadModalOpen] = useState(false);
+  const [downloadFilter, setDownloadFilter] = useState<InventoryDownloadFilter>("all");
 
   // Add / Edit product modal
   const [productModalOpen, setProductModalOpen] = useState(false);
@@ -37,6 +69,10 @@ export function InventoryPage({
   });
   const [savingProduct, setSavingProduct] = useState(false);
 
+  // Archive confirmation
+  const [archivingProduct, setArchivingProduct] = useState<Product | null>(null);
+  const [savingArchive, setSavingArchive] = useState(false);
+
   // Stock adjustment modal
   const [adjustProduct, setAdjustProduct] = useState<Product | null>(null);
   const [adjType, setAdjType] = useState<"add" | "subtract" | "set">("add");
@@ -47,11 +83,7 @@ export function InventoryPage({
   const loadInventory = useCallback(async () => {
     setLoading(true);
     try {
-      const res = await api.getProducts({
-        search: search || undefined,
-        category: categoryFilter !== "all" ? categoryFilter : undefined,
-        status: statusFilter !== "all" ? statusFilter : undefined,
-      });
+      const res = await api.getProducts();
       setProducts(res.products);
       setCategories(res.categories);
     } catch (err) {
@@ -63,11 +95,40 @@ export function InventoryPage({
     } finally {
       setLoading(false);
     }
-  }, [search, categoryFilter, statusFilter, onNotify]);
+  }, [onNotify]);
 
   useEffect(() => {
     void loadInventory();
   }, [loadInventory]);
+
+  useEffect(() => {
+    setCurrentPage(0);
+  }, [search, categoryFilter, statusFilter]);
+
+  const filteredProducts = products.filter((product) => {
+    const query = search.trim().toLowerCase();
+    const matchesSearch =
+      !query ||
+      product.name.toLowerCase().includes(query) ||
+      product.sku.toLowerCase().includes(query) ||
+      product.categoryName.toLowerCase().includes(query);
+    const matchesCategory =
+      categoryFilter === "all" || product.categoryName.toLowerCase() === categoryFilter.toLowerCase();
+    const matchesStatus =
+      statusFilter === "all" ||
+      (statusFilter === "in_stock" && product.quantity > product.minStockLevel) ||
+      (statusFilter === "low_stock" && product.quantity <= product.minStockLevel) ||
+      (statusFilter === "expiring_soon" && product.isExpiringSoon);
+    return matchesSearch && matchesCategory && matchesStatus;
+  });
+
+  const pageCount = Math.ceil(filteredProducts.length / INVENTORY_PAGE_SIZE);
+  const safePage = Math.min(currentPage, Math.max(0, pageCount - 1));
+  const visibleProducts = filteredProducts.slice(
+    safePage * INVENTORY_PAGE_SIZE,
+    (safePage + 1) * INVENTORY_PAGE_SIZE
+  );
+  const exportProducts = filterInventoryProducts(products, downloadFilter);
 
   const openAddModal = () => {
     setEditingProduct(null);
@@ -144,14 +205,29 @@ export function InventoryPage({
     }
   };
 
-  const handleArchive = async (product: Product) => {
+  const handleArchive = async () => {
+    if (!archivingProduct) return;
+    setSavingArchive(true);
     try {
-      await api.archiveProduct(product._id);
-      onNotify("info", "Product archived", `${product.name} moved to Archive.`);
+      await api.archiveProduct(archivingProduct._id);
+      onNotify("info", "Product archived", `${archivingProduct.name} moved to Archive.`);
+      setArchivingProduct(null);
       await loadInventory();
     } catch (err) {
       onNotify("error", "Archive failed", err instanceof Error ? err.message : undefined);
+    } finally {
+      setSavingArchive(false);
     }
+  };
+
+  const handleDownloadInventory = () => {
+    const opened = openInventoryPdf(downloadFilter, exportProducts);
+    if (!opened) {
+      onNotify("error", "Could not open PDF export", "Allow pop-ups for this site, then try again.");
+      return;
+    }
+    setDownloadModalOpen(false);
+    onNotify("info", "Inventory report ready", "Choose Save as PDF in the print dialog to download it.");
   };
 
   const handleSaveAdjustment = async (e: FormEvent) => {
@@ -190,14 +266,25 @@ export function InventoryPage({
           </p>
         </div>
 
-        <button
-          type="button"
-          onClick={openAddModal}
-          className="flex items-center gap-2 px-4 py-2 rounded-md bg-[#FF5B1F] hover:bg-[#e84f17] text-xs font-medium text-white transition-colors whitespace-nowrap self-start sm:self-auto"
-        >
-          <Plus className="w-4 h-4" />
-          <span>Add Product</span>
-        </button>
+        <div className="flex flex-wrap items-center gap-2 self-start sm:self-auto">
+          <button
+            type="button"
+            onClick={() => setDownloadModalOpen(true)}
+            disabled={loading || products.length === 0}
+            className="flex items-center gap-2 px-4 py-2 rounded-md border border-[#302B38] bg-[#14121A] hover:bg-[#191720] text-xs font-medium text-[#C9B6FF] transition-colors whitespace-nowrap disabled:cursor-not-allowed disabled:opacity-50"
+          >
+            <Download className="w-4 h-4" />
+            <span>Download PDF</span>
+          </button>
+          <button
+            type="button"
+            onClick={openAddModal}
+            className="flex items-center gap-2 px-4 py-2 rounded-md bg-[#FF5B1F] hover:bg-[#e84f17] text-xs font-medium text-white transition-colors whitespace-nowrap"
+          >
+            <Plus className="w-4 h-4" />
+            <span>Add Product</span>
+          </button>
+        </div>
       </div>
 
       {/* Filter Toolbar */}
@@ -260,19 +347,21 @@ export function InventoryPage({
               <div key={i} className="h-10 bg-[#191720] rounded animate-pulse" />
             ))}
           </div>
-        ) : products.length === 0 ? (
+        ) : filteredProducts.length === 0 ? (
           <div className="p-10 text-center">
             <p className="text-sm font-medium text-white">No matching inventory records</p>
             <p className="text-xs text-[#77717F] mt-1">
               Adjust your search filters or add a new retail product.
             </p>
-            <button
-              type="button"
-              onClick={openAddModal}
-              className="mt-4 px-4 py-2 rounded-md bg-[#FF5B1F] hover:bg-[#e84f17] text-xs font-medium text-white transition-colors"
-            >
-              Add First Product
-            </button>
+            {products.length === 0 && (
+              <button
+                type="button"
+                onClick={openAddModal}
+                className="mt-4 px-4 py-2 rounded-md bg-[#FF5B1F] hover:bg-[#e84f17] text-xs font-medium text-white transition-colors"
+              >
+                Add First Product
+              </button>
+            )}
           </div>
         ) : (
           <div className="overflow-x-auto">
@@ -291,7 +380,7 @@ export function InventoryPage({
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#302B38] text-xs">
-                {products.map((p) => {
+                {visibleProducts.map((p) => {
                   const statusMeta = getStockStatusMeta(p.quantity, p.minStockLevel);
                   return (
                     <tr key={p._id} className="hover:bg-[#191720]/75 transition-colors">
@@ -357,7 +446,7 @@ export function InventoryPage({
                           </button>
                           <button
                             type="button"
-                            onClick={() => handleArchive(p)}
+                            onClick={() => setArchivingProduct(p)}
                             title="Archive product"
                             className="p-1.5 text-[#77717F] hover:text-[#FF5B5B] hover:bg-[#191720] rounded"
                           >
@@ -372,7 +461,136 @@ export function InventoryPage({
             </table>
           </div>
         )}
+        {!loading && filteredProducts.length > 0 && pageCount > 1 && (
+          <div className="flex items-center justify-between gap-3 border-t border-[#302B38] px-5 py-3">
+            <span className="text-[11px] text-[#77717F]">
+              Showing {safePage * INVENTORY_PAGE_SIZE + 1}–
+              {Math.min((safePage + 1) * INVENTORY_PAGE_SIZE, filteredProducts.length)} of {filteredProducts.length} products
+            </span>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setCurrentPage(safePage - 1)}
+                disabled={safePage === 0}
+                aria-label="Previous inventory page"
+                className="rounded border border-[#302B38] p-1.5 text-[#A6A2AE] hover:bg-[#191720] hover:text-white disabled:cursor-not-allowed disabled:opacity-40"
+              >
+                <ArrowLeft className="h-3.5 w-3.5" />
+              </button>
+              <span className="min-w-12 text-center text-[11px] text-[#A6A2AE]">
+                {safePage + 1} / {pageCount}
+              </span>
+              <button
+                type="button"
+                onClick={() => setCurrentPage(safePage + 1)}
+                disabled={safePage >= pageCount - 1}
+                aria-label="Next inventory page"
+                className="rounded border border-[#302B38] p-1.5 text-[#A6A2AE] hover:bg-[#191720] hover:text-white disabled:cursor-not-allowed disabled:opacity-40"
+              >
+                <ArrowRight className="h-3.5 w-3.5" />
+              </button>
+            </div>
+          </div>
+        )}
       </div>
+
+      <Modal
+        open={Boolean(archivingProduct)}
+        onClose={() => {
+          if (!savingArchive) setArchivingProduct(null);
+        }}
+        title="Move product to Archive?"
+        subtitle="This product will be removed from the active inventory catalog."
+      >
+        {archivingProduct && (
+          <div className="space-y-5">
+            <div className="rounded-md border border-[#302B38] bg-[#0A0910] p-4">
+              <p className="text-sm font-semibold text-white">{archivingProduct.name}</p>
+              <p className="mt-1 text-xs font-mono-num text-[#A6A2AE]">
+                {archivingProduct.sku} · {archivingProduct.categoryName}
+              </p>
+            </div>
+            <p className="text-xs leading-relaxed text-[#A6A2AE]">
+              The item will be kept in Archive and can be restored later. Continue?
+            </p>
+            <div className="flex justify-end gap-2.5">
+              <button
+                type="button"
+                onClick={() => setArchivingProduct(null)}
+                disabled={savingArchive}
+                className="px-4 py-2 rounded-md border border-[#302B38] text-xs font-medium text-[#A6A2AE] hover:text-white disabled:opacity-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={() => void handleArchive()}
+                disabled={savingArchive}
+                className="inline-flex items-center gap-2 px-4 py-2 rounded-md bg-[#FF5B1F] hover:bg-[#e84f17] text-xs font-medium text-white disabled:cursor-not-allowed disabled:opacity-60"
+              >
+                <Archive className="h-3.5 w-3.5" />
+                {savingArchive ? "Moving to Archive..." : "Move to Archive"}
+              </button>
+            </div>
+          </div>
+        )}
+      </Modal>
+
+      <Modal
+        open={downloadModalOpen}
+        onClose={() => setDownloadModalOpen(false)}
+        title="Download Inventory Report"
+        subtitle="Choose which active inventory products to include in the branded PDF report."
+      >
+        <div className="space-y-4">
+          <div className="space-y-2" role="radiogroup" aria-label="Inventory report product filter">
+            {INVENTORY_DOWNLOAD_OPTIONS.map((option) => (
+              <button
+                key={option.id}
+                type="button"
+                role="radio"
+                aria-checked={downloadFilter === option.id}
+                onClick={() => setDownloadFilter(option.id)}
+                className={`flex w-full items-center justify-between gap-3 rounded-md border px-4 py-3 text-left transition-colors ${
+                  downloadFilter === option.id
+                    ? "border-[#C9B6FF] bg-[#201b2a]"
+                    : "border-[#302B38] bg-[#0A0910] hover:border-[#554b67]"
+                }`}
+              >
+                <span>
+                  <span className="block text-xs font-medium text-white">{option.label}</span>
+                  <span className="mt-1 block text-[11px] text-[#77717F]">{option.description}</span>
+                </span>
+                <span className="shrink-0 rounded-full bg-[#191720] px-2.5 py-1 text-[11px] font-mono-num text-[#C9B6FF]">
+                  {filterInventoryProducts(products, option.id).length}
+                </span>
+              </button>
+            ))}
+          </div>
+
+          <p className="text-[11px] text-[#77717F]">
+            Exporting {exportProducts.length} matching product{exportProducts.length === 1 ? "" : "s"}. The PDF includes the CINI FIX AI logo, report title, stock values, and all matching rows.
+          </p>
+
+          <div className="flex justify-end gap-2.5 border-t border-[#302B38] pt-4">
+            <button
+              type="button"
+              onClick={() => setDownloadModalOpen(false)}
+              className="rounded-md border border-[#302B38] px-4 py-2 text-xs font-medium text-[#A6A2AE] hover:text-white"
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              onClick={handleDownloadInventory}
+              className="inline-flex items-center gap-2 rounded-md bg-[#FF5B1F] px-4 py-2 text-xs font-medium text-white hover:bg-[#e84f17]"
+            >
+              <Download className="h-3.5 w-3.5" />
+              Download PDF
+            </button>
+          </div>
+        </div>
+      </Modal>
 
       {/* Add / Edit Product Modal */}
       <Modal

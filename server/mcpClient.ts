@@ -25,6 +25,9 @@ export interface McpExecutionResult {
   error?: string;
 }
 
+const DISCOVERY_CACHE_TTL_MS = 30_000;
+let discoveryCache: { serverUrl: string; expiresAt: number; result: McpDiscoveryResult } | null = null;
+
 export function resolveMcpServerUrl(): string | null {
   const configured = (process.env.MCP_SERVER_URL || "").trim();
   return configured || null;
@@ -54,6 +57,14 @@ export async function discoverMcpTools(
     };
   }
 
+  if (
+    discoveryCache &&
+    discoveryCache.serverUrl === serverUrl &&
+    discoveryCache.expiresAt > Date.now()
+  ) {
+    return discoveryCache.result;
+  }
+
   const client = new Client(
     { name: "cini-fix-ai-orchestrator", version: "1.0.0" },
     { capabilities: {} }
@@ -65,7 +76,7 @@ export async function discoverMcpTools(
     const listed = await client.listTools();
     await client.close();
 
-    return {
+    const result: McpDiscoveryResult = {
       connected: true,
       serverUrl,
       tools: listed.tools.map((t) => ({
@@ -74,6 +85,12 @@ export async function discoverMcpTools(
         inputSchema: (t.inputSchema as Record<string, unknown>) ?? { type: "object", properties: {} },
       })),
     };
+    discoveryCache = {
+      serverUrl,
+      expiresAt: Date.now() + DISCOVERY_CACHE_TTL_MS,
+      result,
+    };
+    return result;
   } catch (err) {
     try {
       await client.close();

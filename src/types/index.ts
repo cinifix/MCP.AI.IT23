@@ -231,6 +231,7 @@ export type AppPage =
   | "sales"
   | "expenses"
   | "investments"
+  | "audit"
   | "ai-assistant"
   | "activity-logs"
   | "archive"
