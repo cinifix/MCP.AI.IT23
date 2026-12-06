@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
-import { ArrowLeft, ArrowRight, Plus, Trash2 } from "lucide-react";
+import { Archive, ArrowLeft, ArrowRight, MoreVertical, Plus, Trash2 } from "lucide-react";
 import { api } from "../services/api";
 import type { Product, Sale, SalesSummary } from "../types";
 import { formatDateTime, formatPHP } from "../utils/format";
@@ -19,6 +19,9 @@ export function SalesPage({
   const [products, setProducts] = useState<Product[]>([]);
   const [loading, setLoading] = useState(true);
   const [currentPage, setCurrentPage] = useState(0);
+  const [archiveTarget, setArchiveTarget] = useState<Sale | null>(null);
+  const [openActionMenu, setOpenActionMenu] = useState<string | null>(null);
+  const [archiving, setArchiving] = useState(false);
 
   // Record Sale Modal
   const [modalOpen, setModalOpen] = useState(false);
@@ -36,7 +39,7 @@ export function SalesPage({
         api.getSales(period),
         api.getProducts(),
       ]);
-      setSales(salesRes.sales);
+      setSales(salesRes.activeSales ?? salesRes.sales.filter((sale) => !sale.archivedAt));
       setSummary(salesRes.summary);
       setProducts(prodRes.products.filter((p) => p.quantity > 0));
     } catch (err) {
@@ -98,6 +101,21 @@ export function SalesPage({
       onNotify("error", "Sale failed", err instanceof Error ? err.message : undefined);
     } finally {
       setSubmitting(false);
+    }
+  };
+
+  const handleArchiveSale = async () => {
+    if (!archiveTarget) return;
+    setArchiving(true);
+    try {
+      await api.archiveSale(archiveTarget._id);
+      onNotify("success", "Sale archived", `${archiveTarget.saleNumber} moved to Archive.`);
+      setArchiveTarget(null);
+      await loadData();
+    } catch (err) {
+      onNotify("error", "Archive failed", err instanceof Error ? err.message : undefined);
+    } finally {
+      setArchiving(false);
     }
   };
 
@@ -195,6 +213,7 @@ export function SalesPage({
                     <th className="py-3 px-4">Payment</th>
                     <th className="py-3 px-4 text-right">Qty</th>
                     <th className="py-3 px-6 text-right">Total (PHP)</th>
+                    <th className="py-3 px-4 text-right">Actions</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[#302B38] text-xs">
@@ -221,6 +240,33 @@ export function SalesPage({
                       </td>
                       <td className="py-3 px-6 text-right font-mono-num tabular-nums font-semibold text-[#C9B6FF]">
                         {formatPHP(sale.totalAmount)}
+                      </td>
+                      <td className="py-3 px-4 text-right">
+                        <div className="relative inline-block">
+                          <button
+                            type="button"
+                            onClick={() => setOpenActionMenu((current) => current === sale._id ? null : sale._id)}
+                            aria-label={`Actions for ${sale.saleNumber}`}
+                            aria-expanded={openActionMenu === sale._id}
+                            className="rounded p-1.5 text-[#77717F] hover:bg-[#191720] hover:text-white"
+                          >
+                            <MoreVertical className="h-4 w-4" />
+                          </button>
+                          {openActionMenu === sale._id && (
+                            <div className="absolute right-0 z-20 mt-1 w-36 rounded-md border border-[#302B38] bg-[#191720] p-1 text-left shadow-xl">
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setOpenActionMenu(null);
+                                  setArchiveTarget(sale);
+                                }}
+                                className="flex w-full items-center gap-2 rounded px-3 py-2 text-xs text-[#FF8A78] hover:bg-[#2C1A1B]"
+                              >
+                                <Archive className="h-3.5 w-3.5" /> Archive
+                              </button>
+                            </div>
+                          )}
+                        </div>
                       </td>
                     </tr>
                   ))}
@@ -433,6 +479,36 @@ export function SalesPage({
             </div>
           </div>
         </form>
+      </Modal>
+
+      <Modal
+        open={archiveTarget !== null}
+        onClose={() => setArchiveTarget(null)}
+        title="Archive Sale"
+        subtitle="This sale will be hidden from the active Transaction Ledger and kept in the Archive."
+      >
+        <div className="space-y-5">
+          <p className="text-sm text-[#D8D3E0]">
+            Archive <span className="font-semibold text-white">{archiveTarget?.saleNumber}</span> for {archiveTarget ? formatPHP(archiveTarget.totalAmount) : ""}?
+          </p>
+          <div className="flex justify-end gap-3 border-t border-[#302B38] pt-4">
+            <button
+              type="button"
+              onClick={() => setArchiveTarget(null)}
+              className="rounded-md border border-[#302B38] px-4 py-2 text-xs font-medium text-[#A6A2AE] hover:text-white"
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              onClick={() => void handleArchiveSale()}
+              disabled={archiving}
+              className="inline-flex items-center gap-2 rounded-md bg-[#FF5B1F] px-4 py-2 text-xs font-medium text-white hover:bg-[#e84f17] disabled:opacity-50"
+            >
+              <Archive className="h-3.5 w-3.5" /> {archiving ? "Archiving..." : "Archive Sale"}
+            </button>
+          </div>
+        </div>
       </Modal>
     </div>
   );

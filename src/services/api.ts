@@ -12,6 +12,7 @@ import type {
   Sale,
   SalesSummary,
   User,
+  UserDevice,
 } from "../types";
 
 // Keep the token scoped to the current browser tab while allowing page refreshes.
@@ -77,6 +78,8 @@ async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
 
 export const api = {
   getCurrentUser: () => request<{ user: User }>("/api/auth/me"),
+
+  getDevices: () => request<{ devices: UserDevice[] }>("/api/devices"),
 
   getBootstrapStatus: () =>
     request<{
@@ -218,10 +221,29 @@ export const api = {
       }
     ),
 
-  getSales: (period = "monthly") =>
-    request<{ sales: Sale[]; summary: SalesSummary }>(
-      `/api/sales?period=${encodeURIComponent(period)}`
-    ),
+  getSales: async (period = "monthly") => {
+    // Accept both the current flattened response and the nested shape returned
+    // by an already-running server during hot reloads.
+    const response = await request<{
+      sales?: Sale[] | { sales?: Sale[]; activeSales?: Sale[] };
+      activeSales?: Sale[];
+      summary: SalesSummary;
+    }>(`/api/sales?period=${encodeURIComponent(period)}`);
+    const nestedSales = response.sales && !Array.isArray(response.sales)
+      ? response.sales
+      : undefined;
+    const sales = Array.isArray(response.sales)
+      ? response.sales
+      : Array.isArray(nestedSales?.sales)
+        ? nestedSales.sales
+        : [];
+    const activeSales = Array.isArray(response.activeSales)
+      ? response.activeSales
+      : Array.isArray(nestedSales?.activeSales)
+        ? nestedSales.activeSales
+        : sales.filter((sale) => !sale.archivedAt);
+    return { sales, activeSales, summary: response.summary };
+  },
 
   recordSale: (payload: {
     items: Array<{ productId: string; quantity: number }>;
@@ -236,9 +258,15 @@ export const api = {
       }
     ),
 
+  archiveSale: (id: string) =>
+    request<{ success: boolean }>(`/api/sales/${encodeURIComponent(id)}/archive`, {
+      method: "POST",
+    }),
+
   getExpenses: () =>
     request<{
       expenses: Expense[];
+      activeExpenses: Expense[];
       totalExpenses: number;
       categoryBreakdown: Array<{ category: string; total: number }>;
     }>("/api/expenses"),
@@ -255,8 +283,24 @@ export const api = {
       body: JSON.stringify(payload),
     }),
 
+  updateExpense: (id: string, payload: {
+    title: string;
+    category: string;
+    amount: number;
+    expenseDate: string;
+    notes?: string;
+  }) => request<Expense>(`/api/expenses/${encodeURIComponent(id)}`, {
+    method: "PATCH",
+    body: JSON.stringify(payload),
+  }),
+
+  archiveExpense: (id: string) =>
+    request<{ success: boolean }>(`/api/expenses/${encodeURIComponent(id)}/archive`, {
+      method: "POST",
+    }),
+
   getInvestments: () =>
-    request<{ investments: Investment[]; totalInvestments: number }>("/api/investments"),
+    request<{ investments: Investment[]; activeInvestments: Investment[]; totalInvestments: number }>("/api/investments"),
 
   createInvestment: (payload: {
     investorOrSource: string;
@@ -267,6 +311,21 @@ export const api = {
     request<Investment>("/api/investments", {
       method: "POST",
       body: JSON.stringify(payload),
+    }),
+
+  updateInvestment: (id: string, payload: {
+    investorOrSource: string;
+    amount: number;
+    description: string;
+    investmentDate: string;
+  }) => request<Investment>(`/api/investments/${encodeURIComponent(id)}`, {
+    method: "PATCH",
+    body: JSON.stringify(payload),
+  }),
+
+  archiveInvestment: (id: string) =>
+    request<{ success: boolean }>(`/api/investments/${encodeURIComponent(id)}/archive`, {
+      method: "POST",
     }),
 
   getActivityLogs: (aiOnly = false) =>

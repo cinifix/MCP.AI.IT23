@@ -12,6 +12,15 @@ export default defineSchema({
     updatedAt: v.number(),
   }).index("by_email", ["email"]),
 
+  userDevices: defineTable({
+    userId: v.string(),
+    deviceName: v.string(),
+    ipAddress: v.string(),
+    firstSeenAt: v.number(),
+    lastSeenAt: v.number(),
+    loginCount: v.number(),
+  }).index("by_userId", ["userId"]),
+
   categories: defineTable({
     name: v.string(),
     description: v.optional(v.string()),
@@ -46,6 +55,7 @@ export default defineSchema({
     recordedByUserId: v.string(),
     recordedByName: v.string(),
     createdAt: v.number(),
+    archivedAt: v.optional(v.number()),
   }).index("by_createdAt", ["createdAt"]),
 
   saleItems: defineTable({
@@ -70,6 +80,7 @@ export default defineSchema({
     recordedByUserId: v.string(),
     recordedByName: v.string(),
     createdAt: v.number(),
+    archivedAt: v.optional(v.number()),
   }).index("by_expenseDate", ["expenseDate"]),
 
   investments: defineTable({
@@ -80,6 +91,7 @@ export default defineSchema({
     recordedByUserId: v.string(),
     recordedByName: v.string(),
     createdAt: v.number(),
+    archivedAt: v.optional(v.number()),
   }).index("by_investmentDate", ["investmentDate"]),
 
   inventoryAdjustments: defineTable({

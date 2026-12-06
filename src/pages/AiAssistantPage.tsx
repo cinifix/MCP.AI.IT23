@@ -211,6 +211,7 @@ export function AiAssistantPage({
   const [activeThreadId, setActiveThreadId] = useState<string>(initialThreads.activeThreadId);
   const [threadSearch, setThreadSearch] = useState("");
   const [savedOnly, setSavedOnly] = useState(false);
+  const [mobilePanel, setMobilePanel] = useState<"threads" | "chat" | "inspector">("chat");
 
   const [input, setInput] = useState("");
   const [sending, setSending] = useState(false);
@@ -263,6 +264,7 @@ export function AiAssistantPage({
     const fresh = createNewThread();
     setThreads((prev) => [fresh, ...prev]);
     setActiveThreadId(fresh.id);
+    setMobilePanel("chat");
   };
 
   const toggleSaveThread = (id: string) => {
@@ -472,21 +474,40 @@ export function AiAssistantPage({
     <div className="space-y-4">
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-2">
         <div>
-          <h1 className="font-display text-3xl font-bold tracking-tight text-white">
+          <h1 className="font-display text-2xl sm:text-3xl font-bold tracking-tight text-white">
             CINI FIX AI Workspace
           </h1>
-          <p className="text-sm text-[#A6A2AE] mt-1">
+          <p className="text-xs sm:text-sm text-[#A6A2AE] mt-1 max-w-3xl leading-relaxed">
             Natural-language inventory agent connected to live Convex records via Model Context
             Protocol.
           </p>
         </div>
       </div>
 
-      {/* 3-Pane Workspace */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 min-h-[680px] lg:h-[calc(100dvh-13rem)] lg:min-h-[520px]">
+      <div className="grid grid-cols-3 gap-1 rounded-md border border-[#302B38] bg-[#14121A] p-1 lg:hidden">
+        {([
+          ["threads", "Chats"],
+          ["chat", "Assistant"],
+          ["inspector", "MCP Status"],
+        ] as const).map(([panel, label]) => (
+          <button
+            key={panel}
+            type="button"
+            onClick={() => setMobilePanel(panel)}
+            className={`rounded px-2 py-2 text-[11px] font-medium transition-colors ${
+              mobilePanel === panel ? "bg-[#25212D] text-[#C9B6FF]" : "text-[#A6A2AE] hover:text-white"
+            }`}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+
+      {/* Three panes on desktop, switchable panels on mobile. */}
+      <div className="grid h-[calc(100dvh-16rem)] min-h-[420px] grid-cols-1 gap-3 lg:h-[calc(100dvh-13rem)] lg:min-h-[520px] lg:grid-cols-12 lg:gap-4">
         {/* LEFT PANEL: Conversations */}
-        <div className="lg:col-span-3 min-h-0 bg-[#14121A] border border-[#302B38] rounded-md flex flex-col overflow-hidden">
-          <div className="p-3.5 border-b border-[#302B38] space-y-2.5">
+        <div className={`${mobilePanel === "threads" ? "flex" : "hidden"} lg:col-span-3 min-h-0 bg-[#14121A] border border-[#302B38] rounded-md flex-col overflow-hidden lg:flex`}>
+          <div className="p-3 sm:p-3.5 border-b border-[#302B38] space-y-2.5">
             <button
               type="button"
               onClick={startNewThread}
@@ -541,7 +562,10 @@ export function AiAssistantPage({
                     className={`px-3.5 py-3 flex items-start justify-between gap-2 cursor-pointer transition-colors ${
                       isActive ? "bg-[#191720]" : "hover:bg-[#191720]/50"
                     }`}
-                    onClick={() => setActiveThreadId(t.id)}
+                    onClick={() => {
+                      setActiveThreadId(t.id);
+                      setMobilePanel("chat");
+                    }}
                   >
                     <div className="min-w-0">
                       <p
@@ -578,20 +602,20 @@ export function AiAssistantPage({
         </div>
 
         {/* CENTER PANEL: Main Chat Area */}
-        <div className="lg:col-span-6 min-h-0 bg-[#14121A] border border-[#302B38] rounded-md flex flex-col overflow-hidden">
-          <div className="px-5 py-3.5 border-b border-[#302B38] flex items-center justify-between">
+        <div className={`${mobilePanel === "chat" ? "flex" : "hidden"} lg:col-span-6 min-h-0 bg-[#14121A] border border-[#302B38] rounded-md flex-col overflow-hidden lg:flex`}>
+          <div className="px-3 sm:px-5 py-3 border-b border-[#302B38] flex items-center justify-between gap-2">
             <div className="flex items-center gap-2.5">
               <Bot className="w-4 h-4 text-[#C9B6FF]" />
               <div>
-                <p className="text-sm font-semibold text-white">CINI FIX AI Operations Agent</p>
-                <p className="text-[11px] text-[#77717F]">
+                <p className="text-xs sm:text-sm font-semibold text-white">CINI FIX AI Operations Agent</p>
+                <p className="text-[10px] sm:text-[11px] text-[#77717F]">
                   Grounded in live Convex records via MCP
                 </p>
               </div>
             </div>
           </div>
 
-          <div ref={messagesContainerRef} className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-5 space-y-5">
+          <div ref={messagesContainerRef} className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-3 sm:p-5 space-y-4 sm:space-y-5">
             {activeThread.messages.length === 0 ? (
               <div className="py-6 space-y-6">
                 <div>
@@ -635,13 +659,13 @@ export function AiAssistantPage({
                   }`}
                 >
                   <div
-                    className={`max-w-[92%] rounded-md px-4 py-3 border ${
+                    className={`max-w-[96%] sm:max-w-[92%] rounded-md px-3 sm:px-4 py-3 border ${
                       turn.role === "user"
                         ? "bg-[#191720] border-[#302B38]"
                         : "bg-[#0A0910] border-[#302B38]"
                     }`}
                   >
-                    <div className="flex items-center justify-between gap-4 mb-1.5">
+                    <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 mb-1.5">
                       <span
                         className={`text-[11px] font-medium ${
                           turn.role === "user" ? "text-[#A6A2AE]" : "text-[#C9B6FF]"
@@ -766,7 +790,7 @@ export function AiAssistantPage({
 
           <form
             onSubmit={handleFormSubmit}
-            className="p-3.5 border-t border-[#302B38] bg-[#14121A] flex items-center gap-2.5"
+            className="p-2.5 sm:p-3.5 border-t border-[#302B38] bg-[#14121A] flex items-center gap-2"
           >
             <input
               type="text"
@@ -774,7 +798,7 @@ export function AiAssistantPage({
               onChange={(e) => setInput(e.target.value)}
               disabled={sending}
               placeholder="Ask about stock levels, monthly sales, or restock adjustments..."
-              className="flex-1 px-3.5 py-2.5 bg-[#0A0910] border border-[#302B38] rounded-md text-xs text-white placeholder-[#77717F] focus:outline-none focus:border-[#C9B6FF]"
+              className="min-w-0 flex-1 px-3 py-2.5 bg-[#0A0910] border border-[#302B38] rounded-md text-xs text-white placeholder-[#77717F] focus:outline-none focus:border-[#C9B6FF]"
             />
             <button
               type="submit"
@@ -788,7 +812,7 @@ export function AiAssistantPage({
         </div>
 
         {/* RIGHT PANEL: MCP Server Inspector */}
-        <div className="lg:col-span-3 min-h-0 bg-[#14121A] border border-[#302B38] rounded-md flex flex-col overflow-hidden">
+        <div className={`${mobilePanel === "inspector" ? "flex" : "hidden"} lg:col-span-3 min-h-0 bg-[#14121A] border border-[#302B38] rounded-md flex-col overflow-hidden lg:flex`}>
           <div className="px-4 py-3.5 border-b border-[#302B38] flex items-center justify-between">
             <p className="text-xs font-semibold text-white">MCP Runtime Inspector</p>
             <button

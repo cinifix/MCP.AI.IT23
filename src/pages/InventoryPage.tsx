@@ -8,6 +8,23 @@ import { openInventoryPdf } from "../utils/inventoryPdf";
 
 const INVENTORY_PAGE_SIZE = 10;
 type InventoryDownloadFilter = "all" | "in_stock" | "low_stock" | "out_of_stock" | "expiring_soon";
+const PRODUCT_UNITS = [
+  "pcs",
+  "unit",
+  "box",
+  "bottle",
+  "pack",
+  "can",
+  "carton",
+  "bundle",
+  "bar",
+  "bag",
+  "case",
+  "kg",
+  "g",
+  "liter",
+  "ml",
+];
 
 const INVENTORY_DOWNLOAD_OPTIONS: Array<{ id: InventoryDownloadFilter; label: string; description: string }> = [
   { id: "all", label: "All products", description: "Every active product in the catalog" },
@@ -129,6 +146,34 @@ export function InventoryPage({
     (safePage + 1) * INVENTORY_PAGE_SIZE
   );
   const exportProducts = filterInventoryProducts(products, downloadFilter);
+  const stockSummaryCards = [
+    {
+      label: "In Stock",
+      count: products.filter((product) => product.quantity > product.minStockLevel).length,
+      detail: "Above minimum stock level",
+      color: "text-[#68C99A]",
+    },
+    {
+      label: "Out of Stock",
+      count: products.filter((product) => product.quantity <= 0).length,
+      detail: "No units available",
+      color: "text-[#FF5B5B]",
+    },
+    {
+      label: "Low Stock",
+      count: products.filter(
+        (product) => product.quantity > 0 && product.quantity <= product.minStockLevel
+      ).length,
+      detail: "At or below minimum level",
+      color: "text-[#F4C76A]",
+    },
+    {
+      label: "Expiring",
+      count: products.filter((product) => product.isExpiringSoon).length,
+      detail: "Within the inventory alert window",
+      color: "text-[#C9B6FF]",
+    },
+  ];
 
   const openAddModal = () => {
     setEditingProduct(null);
@@ -285,6 +330,18 @@ export function InventoryPage({
             <span>Add Product</span>
           </button>
         </div>
+      </div>
+
+      <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
+        {stockSummaryCards.map((card) => (
+          <div key={card.label} className="rounded-md border border-[#302B38] bg-[#14121A] p-4 sm:p-5">
+            <p className="text-xs text-[#77717F]">{card.label}</p>
+            <p className={`mt-2 font-mono-num text-2xl font-semibold ${card.color}`}>
+              {loading ? "—" : card.count}
+            </p>
+            <p className="mt-1 text-[11px] text-[#77717F]">{card.detail}</p>
+          </div>
+        ))}
       </div>
 
       {/* Filter Toolbar */}
@@ -629,14 +686,21 @@ export function InventoryPage({
 
             <div>
               <label className="block text-xs font-medium text-[#A6A2AE] mb-1">Category</label>
-              <input
-                type="text"
+              <select
                 required
                 value={formState.categoryName}
                 onChange={(e) => setFormState({ ...formState, categoryName: e.target.value })}
-                placeholder="Beverages"
-                className="w-full px-3 py-2 bg-[#0A0910] border border-[#302B38] rounded-md text-xs text-white focus:outline-none focus:border-[#C9B6FF]"
-              />
+                className="w-full cursor-pointer px-3 py-2 bg-[#0A0910] border border-[#302B38] rounded-md text-xs text-white focus:outline-none focus:border-[#C9B6FF]"
+              >
+                {!categories.some((category) => category.name === formState.categoryName) && formState.categoryName && (
+                  <option value={formState.categoryName}>{formState.categoryName}</option>
+                )}
+                {categories.map((category) => (
+                  <option key={category._id} value={category.name}>
+                    {category.name}
+                  </option>
+                ))}
+              </select>
             </div>
 
             {!editingProduct && (
@@ -701,14 +765,19 @@ export function InventoryPage({
 
             <div>
               <label className="block text-xs font-medium text-[#A6A2AE] mb-1">Unit</label>
-              <input
-                type="text"
+              <select
                 required
                 value={formState.unit}
                 onChange={(e) => setFormState({ ...formState, unit: e.target.value })}
-                placeholder="bottle, pack, can"
-                className="w-full px-3 py-2 bg-[#0A0910] border border-[#302B38] rounded-md text-xs text-white focus:outline-none focus:border-[#C9B6FF]"
-              />
+                className="w-full cursor-pointer px-3 py-2 bg-[#0A0910] border border-[#302B38] rounded-md text-xs text-white focus:outline-none focus:border-[#C9B6FF]"
+              >
+                {!PRODUCT_UNITS.includes(formState.unit.toLowerCase()) && (
+                  <option value={formState.unit}>{formState.unit}</option>
+                )}
+                {PRODUCT_UNITS.map((unit) => (
+                  <option key={unit} value={unit}>{unit}</option>
+                ))}
+              </select>
             </div>
 
             <div>

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
-import { ArrowLeft, ArrowRight, Plus } from "lucide-react";
+import { Archive, ArrowLeft, ArrowRight, MoreVertical, Pencil, Plus } from "lucide-react";
 import { api } from "../services/api";
 import type { Expense } from "../types";
 import { formatPHP, formatShortDate } from "../utils/format";
@@ -33,6 +33,9 @@ export function ExpensesPage({
   const [currentPage, setCurrentPage] = useState(0);
 
   const [modalOpen, setModalOpen] = useState(false);
+  const [editingExpense, setEditingExpense] = useState<Expense | null>(null);
+  const [archiveTarget, setArchiveTarget] = useState<Expense | null>(null);
+  const [openActionMenu, setOpenActionMenu] = useState<string | null>(null);
   const [title, setTitle] = useState("");
   const [category, setCategory] = useState("Utilities");
   const [amount, setAmount] = useState("");
@@ -46,7 +49,7 @@ export function ExpensesPage({
     setLoading(true);
     try {
       const res = await api.getExpenses();
-      setExpenses(res.expenses);
+      setExpenses(res.activeExpenses ?? res.expenses.filter((expense) => !expense.archivedAt));
       setTotalExpenses(res.totalExpenses);
       setCategoryBreakdown(res.categoryBreakdown);
     } catch (err) {
@@ -75,15 +78,22 @@ export function ExpensesPage({
     e.preventDefault();
     setSaving(true);
     try {
-      await api.createExpense({
+      const payload = {
         title,
         category,
         amount: Number(amount),
         expenseDate,
         notes: notes || undefined,
-      });
-      onNotify("success", "Expense recorded", `${title} (${formatPHP(Number(amount))})`);
+      };
+      if (editingExpense) {
+        await api.updateExpense(editingExpense._id, payload);
+        onNotify("success", "Expense updated", `${title} (${formatPHP(Number(amount))})`);
+      } else {
+        await api.createExpense(payload);
+        onNotify("success", "Expense recorded", `${title} (${formatPHP(Number(amount))})`);
+      }
       setModalOpen(false);
+      setEditingExpense(null);
       setTitle("");
       setAmount("");
       setNotes("");
@@ -91,6 +101,42 @@ export function ExpensesPage({
       await loadExpenses();
     } catch (err) {
       onNotify("error", "Save failed", err instanceof Error ? err.message : undefined);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const openCreateModal = () => {
+    setEditingExpense(null);
+    setTitle("");
+    setCategory("Utilities");
+    setAmount("");
+    setExpenseDate(new Date().toISOString().slice(0, 10));
+    setNotes("");
+    setModalOpen(true);
+  };
+
+  const openEditModal = (expense: Expense) => {
+    setOpenActionMenu(null);
+    setEditingExpense(expense);
+    setTitle(expense.title);
+    setCategory(expense.category);
+    setAmount(String(expense.amount));
+    setExpenseDate(expense.expenseDate);
+    setNotes(expense.notes ?? "");
+    setModalOpen(true);
+  };
+
+  const handleArchiveExpense = async () => {
+    if (!archiveTarget) return;
+    setSaving(true);
+    try {
+      await api.archiveExpense(archiveTarget._id);
+      onNotify("success", "Expense archived", `${archiveTarget.title} moved to Archive.`);
+      setArchiveTarget(null);
+      await loadExpenses();
+    } catch (err) {
+      onNotify("error", "Archive failed", err instanceof Error ? err.message : undefined);
     } finally {
       setSaving(false);
     }
@@ -110,7 +156,7 @@ export function ExpensesPage({
 
         <button
           type="button"
-          onClick={() => setModalOpen(true)}
+          onClick={openCreateModal}
           className="flex items-center gap-2 px-4 py-2 rounded-md bg-[#FF5B1F] hover:bg-[#e84f17] text-xs font-medium text-white transition-colors whitespace-nowrap self-start sm:self-auto"
         >
           <Plus className="w-4 h-4" />
@@ -164,6 +210,7 @@ export function ExpensesPage({
                     <th className="py-3 px-4">Date</th>
                     <th className="py-3 px-4">Recorded By</th>
                     <th className="py-3 px-6 text-right">Amount (PHP)</th>
+                    <th className="py-3 px-4 text-right">Actions</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[#302B38] text-xs">
@@ -182,6 +229,40 @@ export function ExpensesPage({
                       <td className="py-3 px-4 text-[#A6A2AE]">{exp.recordedByName}</td>
                       <td className="py-3 px-6 text-right font-mono-num tabular-nums font-semibold text-white">
                         {formatPHP(exp.amount)}
+                      </td>
+                      <td className="py-3 px-4 text-right">
+                        <div className="relative inline-block">
+                          <button
+                            type="button"
+                            onClick={() => setOpenActionMenu((current) => current === exp._id ? null : exp._id)}
+                            aria-label={`Actions for ${exp.title}`}
+                            aria-expanded={openActionMenu === exp._id}
+                            className="rounded p-1.5 text-[#77717F] hover:bg-[#191720] hover:text-white"
+                          >
+                            <MoreVertical className="h-4 w-4" />
+                          </button>
+                          {openActionMenu === exp._id && (
+                            <div className="absolute right-0 z-20 mt-1 w-36 rounded-md border border-[#302B38] bg-[#191720] p-1 text-left shadow-xl">
+                              <button
+                                type="button"
+                                onClick={() => openEditModal(exp)}
+                                className="flex w-full items-center gap-2 rounded px-3 py-2 text-xs text-[#D8D3E0] hover:bg-[#25212D] hover:text-white"
+                              >
+                                <Pencil className="h-3.5 w-3.5" /> Edit
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setOpenActionMenu(null);
+                                  setArchiveTarget(exp);
+                                }}
+                                className="flex w-full items-center gap-2 rounded px-3 py-2 text-xs text-[#FF8A78] hover:bg-[#2C1A1B]"
+                              >
+                                <Archive className="h-3.5 w-3.5" /> Archive
+                              </button>
+                            </div>
+                          )}
+                        </div>
                       </td>
                     </tr>
                   ))}
@@ -258,9 +339,12 @@ export function ExpensesPage({
 
       <Modal
         open={modalOpen}
-        onClose={() => setModalOpen(false)}
-        title="Record Operating Expense"
-        subtitle="Logs immediately to Convex expenses and audit logs."
+        onClose={() => {
+          setModalOpen(false);
+          setEditingExpense(null);
+        }}
+        title={editingExpense ? "Edit Operating Expense" : "Record Operating Expense"}
+        subtitle={editingExpense ? "Update this expense record." : "Logs immediately to Convex expenses and audit logs."}
       >
         <form onSubmit={handleSubmit} className="space-y-4">
           <div>
@@ -346,10 +430,40 @@ export function ExpensesPage({
               disabled={saving}
               className="px-4 py-2 rounded-md bg-[#FF5B1F] hover:bg-[#e84f17] text-xs font-medium text-white"
             >
-              {saving ? "Recording..." : "Save Expense"}
+              {saving ? (editingExpense ? "Saving..." : "Recording...") : (editingExpense ? "Save Changes" : "Save Expense")}
             </button>
           </div>
         </form>
+      </Modal>
+
+      <Modal
+        open={archiveTarget !== null}
+        onClose={() => setArchiveTarget(null)}
+        title="Archive Expense"
+        subtitle="The expense will be hidden from Expense History and kept in the Archive."
+      >
+        <div className="space-y-5">
+          <p className="text-sm text-[#D8D3E0]">
+            Archive <span className="font-semibold text-white">{archiveTarget?.title}</span> for {archiveTarget ? formatPHP(archiveTarget.amount) : ""}?
+          </p>
+          <div className="flex justify-end gap-3 border-t border-[#302B38] pt-4">
+            <button
+              type="button"
+              onClick={() => setArchiveTarget(null)}
+              className="rounded-md border border-[#302B38] px-4 py-2 text-xs font-medium text-[#A6A2AE] hover:text-white"
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              onClick={() => void handleArchiveExpense()}
+              disabled={saving}
+              className="inline-flex items-center gap-2 rounded-md bg-[#FF5B1F] px-4 py-2 text-xs font-medium text-white hover:bg-[#e84f17] disabled:opacity-50"
+            >
+              <Archive className="h-3.5 w-3.5" /> {saving ? "Archiving..." : "Archive Expense"}
+            </button>
+          </div>
+        </div>
       </Modal>
     </div>
   );

@@ -49,10 +49,14 @@ export const list = query({
       itemsBySale.set(key, bucket);
     }
 
-    return filtered.map((sale) => ({
+    const withItems = filtered.map((sale) => ({
       ...sale,
       items: itemsBySale.get(String(sale._id)) ?? [],
     }));
+    return {
+      sales: withItems,
+      activeSales: withItems.filter((sale) => sale.archivedAt === undefined),
+    };
   },
 });
 
@@ -66,7 +70,10 @@ export const getSummary = query({
     const period = args.period ?? "monthly";
     const { startMs, endMs } = resolveRange(period, args.startDate, args.endDate);
     const sales = (await ctx.db.query("sales").collect()).filter(
-      (s) => s.createdAt >= startMs && s.createdAt <= endMs
+      (s) =>
+        s.archivedAt === undefined &&
+        s.createdAt >= startMs &&
+        s.createdAt <= endMs
     );
     const saleIdSet = new Set(sales.map((s) => String(s._id)));
     const items = (await ctx.db.query("saleItems").collect()).filter((item) =>
@@ -261,5 +268,46 @@ export const recordSale = mutation({
       totalAmount,
       itemCount,
     };
+  },
+});
+
+export const archive = mutation({
+  args: {
+    saleId: v.id("sales"),
+    actorUserId: v.string(),
+    actorName: v.string(),
+    actorRole: v.string(),
+  },
+  handler: async (ctx, args) => {
+    const sale = await ctx.db.get(args.saleId);
+    if (!sale) throw new Error("Sale not found.");
+    if (sale.archivedAt !== undefined) throw new Error("Sale is already archived.");
+
+    const now = Date.now();
+    const items = await ctx.db
+      .query("saleItems")
+      .withIndex("by_saleId", (q) => q.eq("saleId", args.saleId))
+      .collect();
+    await ctx.db.patch(args.saleId, { archivedAt: now });
+    await ctx.db.insert("archivedRecords", {
+      originalCollection: "sales",
+      originalId: String(sale._id),
+      recordTitle: `${sale.saleNumber} (PHP ${sale.totalAmount.toFixed(2)})`,
+      snapshotJson: JSON.stringify({ ...sale, items }),
+      archivedByUserId: args.actorUserId,
+      archivedByName: args.actorName,
+      archivedAt: now,
+    });
+    await ctx.db.insert("activityLogs", {
+      userId: args.actorUserId,
+      userName: args.actorName,
+      userRole: args.actorRole,
+      action: "Archived sale",
+      affectedRecord: sale.saleNumber,
+      recordType: "sale",
+      isAiTriggered: false,
+      createdAt: now,
+    });
+    return { success: true };
   },
 });

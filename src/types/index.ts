@@ -75,6 +75,7 @@ export interface Sale {
   recordedByUserId: string;
   recordedByName: string;
   createdAt: number;
+  archivedAt?: number;
   items?: SaleItem[];
 }
 
@@ -108,6 +109,7 @@ export interface Expense {
   recordedByUserId: string;
   recordedByName: string;
   createdAt: number;
+  archivedAt?: number;
 }
 
 export interface Investment {
@@ -119,6 +121,7 @@ export interface Investment {
   recordedByUserId: string;
   recordedByName: string;
   createdAt: number;
+  archivedAt?: number;
 }
 
 export interface ActivityLog {
@@ -132,6 +135,16 @@ export interface ActivityLog {
   isAiTriggered: boolean;
   details?: string;
   createdAt: number;
+}
+
+export interface UserDevice {
+  _id: string;
+  userId: string;
+  deviceName: string;
+  ipAddress: string;
+  firstSeenAt: number;
+  lastSeenAt: number;
+  loginCount: number;
 }
 
 export interface ArchivedRecord {
@@ -234,6 +247,7 @@ export type AppPage =
   | "audit"
   | "ai-assistant"
   | "activity-logs"
+  | "devices"
   | "archive"
   | "user-management"
   | "settings";

@@ -10,6 +10,7 @@
 
 import type * as crons from "../crons.js";
 import type * as dashboard from "../dashboard.js";
+import type * as devices from "../devices.js";
 import type * as expenses from "../expenses.js";
 import type * as investments from "../investments.js";
 import type * as logs from "../logs.js";
@@ -27,6 +28,7 @@ import type {
 declare const fullApi: ApiFromModules<{
   crons: typeof crons;
   dashboard: typeof dashboard;
+  devices: typeof devices;
   expenses: typeof expenses;
   investments: typeof investments;
   logs: typeof logs;

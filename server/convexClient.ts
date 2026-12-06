@@ -60,14 +60,23 @@ export const convexRefs = {
     list: makeFunctionReference<"query">("sales:list"),
     getSummary: makeFunctionReference<"query">("sales:getSummary"),
     recordSale: makeFunctionReference<"mutation">("sales:recordSale"),
+    archive: makeFunctionReference<"mutation">("sales:archive"),
   },
   expenses: {
     list: makeFunctionReference<"query">("expenses:list"),
     create: makeFunctionReference<"mutation">("expenses:create"),
+    update: makeFunctionReference<"mutation">("expenses:update"),
+    archive: makeFunctionReference<"mutation">("expenses:archive"),
   },
   investments: {
     list: makeFunctionReference<"query">("investments:list"),
     create: makeFunctionReference<"mutation">("investments:create"),
+    update: makeFunctionReference<"mutation">("investments:update"),
+    archive: makeFunctionReference<"mutation">("investments:archive"),
+  },
+  devices: {
+    listForUser: makeFunctionReference<"query">("devices:listForUser"),
+    registerLogin: makeFunctionReference<"mutation">("devices:registerLogin"),
   },
   dashboard: {
     getOverview: makeFunctionReference<"query">("dashboard:getOverview"),

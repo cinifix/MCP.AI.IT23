@@ -13,6 +13,7 @@ import { InvestmentsPage } from "./pages/InvestmentsPage";
 import { AuditPage } from "./pages/AuditPage";
 import { AiAssistantPage } from "./pages/AiAssistantPage";
 import { ActivityLogsPage } from "./pages/ActivityLogsPage";
+import { DevicesPage } from "./pages/DevicesPage";
 import { ArchivePage } from "./pages/ArchivePage";
 import { UserManagementPage } from "./pages/UserManagementPage";
 import { SettingsPage } from "./pages/SettingsPage";
@@ -30,6 +31,7 @@ const APP_PAGES: AppPage[] = [
   "audit",
   "ai-assistant",
   "activity-logs",
+  "devices",
   "archive",
   "user-management",
   "settings",
@@ -220,6 +222,7 @@ export default function App() {
           <AiAssistantPage currentUserId={user._id} onNotify={notify} />
         )}
         {activePage === "activity-logs" && <ActivityLogsPage onNotify={notify} />}
+        {activePage === "devices" && <DevicesPage onNotify={notify} />}
         {activePage === "archive" && <ArchivePage onNotify={notify} />}
         {activePage === "user-management" && (
           <UserManagementPage currentUser={user} onNotify={notify} />

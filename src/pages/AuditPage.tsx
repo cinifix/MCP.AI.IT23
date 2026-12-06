@@ -222,14 +222,45 @@ export function AuditPage({
     setPage(0);
   }, [activeReport]);
 
-  const totalSales = sales.reduce((total, sale) => total + sale.totalAmount, 0);
-  const totalExpenses = expenses.reduce((total, expense) => total + expense.amount, 0);
-  const totalInvestments = investments.reduce((total, investment) => total + investment.amount, 0);
+  const activeSales = sales.filter((sale) => sale.archivedAt === undefined);
+  const activeExpenses = expenses.filter((expense) => expense.archivedAt === undefined);
+  const activeInvestments = investments.filter((investment) => investment.archivedAt === undefined);
+  const totalSales = activeSales.reduce((total, sale) => total + sale.totalAmount, 0);
+  const totalExpenses = activeExpenses.reduce((total, expense) => total + expense.amount, 0);
+  const totalInvestments = activeInvestments.reduce((total, investment) => total + investment.amount, 0);
   const remainingInvestment = totalInvestments - totalExpenses;
   const inventoryValue = products.reduce(
     (total, product) => total + product.quantity * product.costPrice,
     0
   );
+  const inventoryStatusCards = [
+    {
+      label: "In Stock",
+      count: products.filter((product) => product.quantity > product.minStockLevel).length,
+      tone: "text-[#68C99A]",
+      detail: "Above minimum stock level",
+    },
+    {
+      label: "Out of Stock",
+      count: products.filter((product) => product.quantity <= 0).length,
+      tone: "text-[#FF5B5B]",
+      detail: "No units available",
+    },
+    {
+      label: "Low Stock",
+      count: products.filter(
+        (product) => product.quantity > 0 && product.quantity <= product.minStockLevel
+      ).length,
+      tone: "text-[#F4C76A]",
+      detail: "At or below minimum level",
+    },
+    {
+      label: "Expiring",
+      count: products.filter((product) => product.isExpiringSoon).length,
+      tone: "text-[#C9B6FF]",
+      detail: "Within the inventory alert window",
+    },
+  ];
   const netProfit = totalSales - totalExpenses;
   const profitStatus = netProfit > 0 ? "Profit" : netProfit < 0 ? "Loss" : "Break-even";
   const profitColor =
@@ -261,7 +292,7 @@ export function AuditPage({
   } else if (activeReport === "sales") {
     reportTable = {
       columns: ["Sale Reference", "Date", "Recorded By", "Items", "Payment", "Total (PHP)"],
-      rows: sales.map((sale) => [
+      rows: activeSales.map((sale) => [
         sale.saleNumber,
         formatDateTime(sale.createdAt),
         sale.recordedByName,
@@ -274,7 +305,7 @@ export function AuditPage({
   } else if (activeReport === "expenses") {
     reportTable = {
       columns: ["Expense", "Category", "Date", "Recorded By", "Amount (PHP)"],
-      rows: expenses.map((expense) => [
+      rows: activeExpenses.map((expense) => [
         expense.title,
         expense.category,
         formatShortDate(expense.expenseDate),
@@ -286,7 +317,7 @@ export function AuditPage({
   } else if (activeReport === "investments") {
     reportTable = {
       columns: ["Source / Investor", "Description", "Date", "Recorded By", "Amount (PHP)"],
-      rows: investments.map((investment) => [
+      rows: activeInvestments.map((investment) => [
         investment.investorOrSource,
         investment.description,
         formatShortDate(investment.investmentDate),
@@ -313,16 +344,16 @@ export function AuditPage({
     { label: "Inventory Cost Value", value: formatPHP(inventoryValue) },
   ];
   const inventoryPdfProducts = filterProductsForPdf(products, inventoryPdfFilter);
-  const salesInDateRange = sales.filter((sale) => {
+  const salesInDateRange = activeSales.filter((sale) => {
     const date = localDateKey(sale.createdAt);
     return (!salesDateFrom || date >= salesDateFrom) && (!salesDateTo || date <= salesDateTo);
   });
   const invalidSalesDateRange = Boolean(salesDateFrom && salesDateTo && salesDateFrom > salesDateTo);
-  const expensesInDateRange = expenses.filter(
+  const expensesInDateRange = activeExpenses.filter(
     (expense) => (!expenseDateFrom || expense.expenseDate >= expenseDateFrom) &&
       (!expenseDateTo || expense.expenseDate <= expenseDateTo)
   );
-  const investmentsInDateRange = investments.filter(
+  const investmentsInDateRange = activeInvestments.filter(
     (investment) => (!investmentDateFrom || investment.investmentDate >= investmentDateFrom) &&
       (!investmentDateTo || investment.investmentDate <= investmentDateTo)
   );
@@ -544,7 +575,7 @@ export function AuditPage({
               {loading ? "Loading..." : formattedProfit}
             </p>
             <p className="mt-3 text-xs text-[#77717F]">
-              Calculation: Total sales − Operating expenses. Capital investments are tracked separately.
+              Calculation: Active sales − active operating expenses. Archived records remain available in detailed reports.
             </p>
             {!loading && (
               <p className={`mt-2 text-xs font-medium ${profitColor}`}>
@@ -564,11 +595,25 @@ export function AuditPage({
           </div>
         </section>
       ) : (
+        <div className="space-y-4">
+        {activeReport === "inventory" && (
+          <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
+            {inventoryStatusCards.map((card) => (
+              <div key={card.label} className="rounded-md border border-[#302B38] bg-[#14121A] p-4 sm:p-5">
+                <p className="text-xs text-[#77717F]">{card.label}</p>
+                <p className={`mt-2 font-mono-num text-2xl font-semibold ${card.tone}`}>
+                  {loading ? "—" : card.count}
+                </p>
+                <p className="mt-1 text-[11px] text-[#77717F]">{card.detail}</p>
+              </div>
+            ))}
+          </div>
+        )}
         <section className="overflow-hidden rounded-md border border-[#302B38] bg-[#14121A]">
           <header className="flex flex-wrap items-end justify-between gap-3 border-b border-[#302B38] px-5 py-4">
             <div>
               <h2 className="text-base font-semibold text-white">{currentTab.label} Report</h2>
-              <p className="mt-1 text-xs text-[#77717F]">{reportTable.rows.length} records · all available history</p>
+              <p className="mt-1 text-xs text-[#77717F]">{reportTable.rows.length} active records</p>
             </div>
             <span className="text-[11px] text-[#77717F]">Amounts shown in PHP</span>
           </header>
@@ -642,6 +687,7 @@ export function AuditPage({
             </footer>
           )}
         </section>
+        </div>
       )}
 
       <Modal

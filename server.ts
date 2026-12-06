@@ -1,5 +1,5 @@
 import "dotenv/config";
-import express from "express";
+import express, { type Request } from "express";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -32,6 +32,36 @@ const PORT = Number(process.env.PORT || 3000);
 
 const app = express();
 app.use(express.json({ limit: "2mb" }));
+
+function getClientDevice(req: Request): { deviceName: string; ipAddress: string } {
+  const userAgent = req.get("user-agent") || "";
+  const platform = /iPhone|iPad/i.test(userAgent)
+    ? "iOS"
+    : /Android/i.test(userAgent)
+      ? "Android"
+      : /Windows/i.test(userAgent)
+        ? "Windows"
+        : /Macintosh|Mac OS/i.test(userAgent)
+          ? "macOS"
+          : /Linux/i.test(userAgent)
+            ? "Linux"
+            : "Unknown platform";
+  const browser = /Edg\//i.test(userAgent)
+    ? "Edge"
+    : /Firefox\//i.test(userAgent)
+      ? "Firefox"
+      : /Chrome\//i.test(userAgent)
+        ? "Chrome"
+        : /Safari\//i.test(userAgent)
+          ? "Safari"
+          : "Browser";
+  const rawIp = req.ip || req.socket.remoteAddress || "Unknown IP";
+
+  return {
+    deviceName: `${platform} · ${browser}`,
+    ipAddress: rawIp.replace(/^::ffff:/, ""),
+  };
+}
 
 async function fetchConvexUserCount(): Promise<number> {
   const convex = createConvexClient();
@@ -129,6 +159,10 @@ app.post("/api/auth/register-superadmin", async (req, res) => {
       passwordHash,
     })) as AuthUser;
 
+    await convex.mutation(convexRefs.devices.registerLogin, {
+      userId: String(user._id),
+      ...getClientDevice(req),
+    });
     const token = signSessionToken(user);
     res.status(201).json({ token, user });
   } catch (err) {
@@ -170,6 +204,10 @@ app.post("/api/auth/login", async (req, res) => {
       role: userRecord.role,
       status: userRecord.status,
     };
+    await convex.mutation(convexRefs.devices.registerLogin, {
+      userId: String(safeUser._id),
+      ...getClientDevice(req),
+    });
     const token = signSessionToken(safeUser);
     res.json({ token, user: safeUser });
   } catch (err) {
@@ -179,6 +217,24 @@ app.post("/api/auth/login", async (req, res) => {
 
 app.get("/api/auth/me", requireAuth, (req, res) => {
   res.json({ user: req.authUser });
+});
+
+app.get("/api/devices", requireAuth, async (req, res) => {
+  try {
+    const convex = createConvexClient();
+    const userId = String(req.authUser!._id);
+    const currentDevice = getClientDevice(req);
+    let devices = await convex.query(convexRefs.devices.listForUser, { userId });
+    if (!devices.some((device) =>
+      device.deviceName === currentDevice.deviceName && device.ipAddress === currentDevice.ipAddress
+    )) {
+      await convex.mutation(convexRefs.devices.registerLogin, { userId, ...currentDevice });
+      devices = await convex.query(convexRefs.devices.listForUser, { userId });
+    }
+    res.json({ devices });
+  } catch (err) {
+    handleRouteError(res, err, 500);
+  }
 });
 
 // ---------- DASHBOARD & SEED ----------
@@ -372,11 +428,18 @@ app.get("/api/sales", requireAuth, async (req, res) => {
     const startDate = typeof req.query.startDate === "string" ? req.query.startDate : undefined;
     const endDate = typeof req.query.endDate === "string" ? req.query.endDate : undefined;
     const convex = createConvexClient();
-    const [sales, summary] = await Promise.all([
+    const [salesData, summary] = await Promise.all([
       convex.query(convexRefs.sales.list, { period, startDate, endDate }),
       convex.query(convexRefs.sales.getSummary, { period, startDate, endDate }),
     ]);
-    res.json({ sales, summary });
+    const salesResult = Array.isArray(salesData)
+      ? { sales: salesData, activeSales: salesData }
+      : salesData;
+    const allSales = Array.isArray(salesResult?.sales) ? salesResult.sales : [];
+    const activeSales = Array.isArray(salesResult?.activeSales)
+      ? salesResult.activeSales
+      : allSales.filter((sale: { archivedAt?: number }) => !sale.archivedAt);
+    res.json({ sales: allSales, activeSales, summary });
   } catch (err) {
     handleRouteError(res, err, 500);
   }
@@ -409,6 +472,22 @@ app.post("/api/sales", requireAuth, async (req, res) => {
       actorRole: actor.role,
     });
     res.status(201).json(created);
+  } catch (err) {
+    handleRouteError(res, err, 400);
+  }
+});
+
+app.post("/api/sales/:id/archive", requireAuth, async (req, res) => {
+  try {
+    const actor = req.authUser!;
+    const convex = createConvexClient();
+    const result = await convex.mutation(convexRefs.sales.archive, {
+      saleId: req.params.id,
+      actorUserId: String(actor._id),
+      actorName: actor.name,
+      actorRole: actor.role,
+    });
+    res.json(result);
   } catch (err) {
     handleRouteError(res, err, 400);
   }
@@ -451,6 +530,41 @@ app.post("/api/expenses", requireAuth, async (req, res) => {
   }
 });
 
+app.patch("/api/expenses/:id", requireAuth, async (req, res) => {
+  try {
+    const body = expenseSchema.parse(req.body);
+    const actor = req.authUser!;
+    const convex = createConvexClient();
+    const updated = await convex.mutation(convexRefs.expenses.update, {
+      expenseId: req.params.id,
+      ...body,
+      notes: body.notes || undefined,
+      actorUserId: String(actor._id),
+      actorName: actor.name,
+      actorRole: actor.role,
+    });
+    res.json(updated);
+  } catch (err) {
+    handleRouteError(res, err, 400);
+  }
+});
+
+app.post("/api/expenses/:id/archive", requireAuth, async (req, res) => {
+  try {
+    const actor = req.authUser!;
+    const convex = createConvexClient();
+    const result = await convex.mutation(convexRefs.expenses.archive, {
+      expenseId: req.params.id,
+      actorUserId: String(actor._id),
+      actorName: actor.name,
+      actorRole: actor.role,
+    });
+    res.json(result);
+  } catch (err) {
+    handleRouteError(res, err, 400);
+  }
+});
+
 // ---------- INVESTMENTS ----------
 app.get("/api/investments", requireAuth, async (_req, res) => {
   try {
@@ -481,6 +595,40 @@ app.post("/api/investments", requireAuth, async (req, res) => {
       actorRole: actor.role,
     });
     res.status(201).json(created);
+  } catch (err) {
+    handleRouteError(res, err, 400);
+  }
+});
+
+app.patch("/api/investments/:id", requireAuth, async (req, res) => {
+  try {
+    const body = investmentSchema.parse(req.body);
+    const actor = req.authUser!;
+    const convex = createConvexClient();
+    const updated = await convex.mutation(convexRefs.investments.update, {
+      investmentId: req.params.id,
+      ...body,
+      actorUserId: String(actor._id),
+      actorName: actor.name,
+      actorRole: actor.role,
+    });
+    res.json(updated);
+  } catch (err) {
+    handleRouteError(res, err, 400);
+  }
+});
+
+app.post("/api/investments/:id/archive", requireAuth, async (req, res) => {
+  try {
+    const actor = req.authUser!;
+    const convex = createConvexClient();
+    const result = await convex.mutation(convexRefs.investments.archive, {
+      investmentId: req.params.id,
+      actorUserId: String(actor._id),
+      actorName: actor.name,
+      actorRole: actor.role,
+    });
+    res.json(result);
   } catch (err) {
     handleRouteError(res, err, 400);
   }

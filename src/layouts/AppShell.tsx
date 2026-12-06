@@ -8,6 +8,9 @@ import {
   LayoutDashboard,
   LogOut,
   Menu,
+  Monitor,
+  PanelLeftClose,
+  PanelLeftOpen,
   Receipt,
   Settings,
   ShoppingCart,
@@ -34,6 +37,7 @@ const NAV_ITEMS: NavItem[] = [
   { id: "audit", label: "Audit", group: "Governance", icon: ClipboardList },
   { id: "ai-assistant", label: "AI Assistant", group: "Intelligence", icon: Bot },
   { id: "activity-logs", label: "Activity Logs", group: "Governance", icon: Activity },
+  { id: "devices", label: "Devices", group: "Governance", icon: Monitor },
   { id: "archive", label: "Archive", group: "Governance", icon: Archive },
   {
     id: "user-management",
@@ -55,6 +59,7 @@ const PAGE_LABELS: Record<AppPage, string> = {
   audit: "Audit",
   "ai-assistant": "AI Assistant",
   "activity-logs": "Activity Logs",
+  devices: "Devices",
   archive: "Archive",
   "user-management": "User Management",
   settings: "Settings",
@@ -76,6 +81,7 @@ export function AppShell({
   children: ReactNode;
 }) {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [sidebarOpen, setSidebarOpen] = useState(true);
 
   const visibleItems = NAV_ITEMS.filter(
     (item) => !item.superadminOnly || user.role === "SUPERADMIN"
@@ -92,12 +98,13 @@ export function AppShell({
     setMobileMenuOpen(false);
   };
 
+  const sidebarWidth = sidebarOpen ? "w-64" : "w-[72px]";
   const sidebarContent = (
-    <div className="flex flex-col h-full bg-[#14121A] border-r border-[#302B38] w-64">
-      <div className="px-6 py-5 border-b border-[#302B38]">
+    <div className={`flex h-full flex-col border-r border-[#302B38] bg-[#14121A] transition-[width] duration-200 ${sidebarWidth}`}>
+      <div className={`${sidebarOpen ? "px-6" : "px-3"} py-5 border-b border-[#302B38]`}>
         <div className="flex items-center justify-between">
           <span className="font-display text-lg font-bold tracking-tight text-white whitespace-nowrap">
-            CINI FIX AI
+            {sidebarOpen ? "CINI FIX AI" : "CF"}
           </span>
           <button
             type="button"
@@ -108,16 +115,16 @@ export function AppShell({
             <X className="w-4 h-4" />
           </button>
         </div>
-        <p className="text-xs text-[#77717F] mt-1">Manage Smarter. Stock Better.</p>
+        {sidebarOpen && <p className="text-xs text-[#77717F] mt-1">Manage Smarter. Stock Better.</p>}
       </div>
 
-      <nav className="flex-1 px-3 py-5 space-y-6 overflow-y-auto" aria-label="Primary navigation">
+      <nav className={`flex-1 ${sidebarOpen ? "px-3" : "px-2"} py-5 space-y-6 overflow-y-auto`} aria-label="Primary navigation">
         {groups.map((group) => {
           const items = visibleItems.filter((i) => i.group === group);
           if (items.length === 0) return null;
           return (
             <div key={group}>
-              <p className="px-3 text-[11px] font-medium text-[#77717F] mb-2">{group}</p>
+              {sidebarOpen && <p className="px-3 text-[11px] font-medium text-[#77717F] mb-2">{group}</p>}
               <div className="space-y-1">
                 {items.map((item) => {
                   const Icon = item.icon;
@@ -129,7 +136,9 @@ export function AppShell({
                       key={item.id}
                       type="button"
                       onClick={() => handleSelect(item.id)}
-                      className={`w-full flex items-center gap-3 px-3 py-2 rounded-md text-sm transition-colors whitespace-nowrap ${
+                      title={sidebarOpen ? undefined : item.label}
+                      aria-label={item.label}
+                      className={`w-full flex items-center ${sidebarOpen ? "justify-start gap-3 px-3" : "justify-center px-2"} py-2 rounded-md text-sm transition-colors whitespace-nowrap ${
                         isActive
                           ? "bg-[#191720] text-[#C9B6FF] font-medium border border-[#302B38]"
                           : "text-[#A6A2AE] hover:text-white hover:bg-[#191720]/60 border border-transparent"
@@ -140,7 +149,7 @@ export function AppShell({
                           isActive ? "text-[#C9B6FF]" : "text-[#77717F]"
                         }`}
                       />
-                      <span className="truncate">{item.label}</span>
+                      {sidebarOpen && <span className="truncate">{item.label}</span>}
                     </button>
                   );
                 })}
@@ -150,14 +159,14 @@ export function AppShell({
         })}
       </nav>
 
-      <div className="p-4 border-t border-[#302B38] bg-[#14121A]">
-        <div className="flex items-center justify-between gap-2">
-          <div className="min-w-0">
+      <div className={`${sidebarOpen ? "p-4" : "p-3"} border-t border-[#302B38] bg-[#14121A]`}>
+        <div className={`flex items-center ${sidebarOpen ? "justify-between" : "justify-center"} gap-2`}>
+          {sidebarOpen && <div className="min-w-0">
             <p className="text-xs font-medium text-white truncate">{user.name}</p>
             <p className="text-[11px] text-[#A6A2AE] truncate">
               {user.role} · {user.email}
             </p>
-          </div>
+          </div>}
           <button
             type="button"
             onClick={onLogout}
@@ -175,7 +184,7 @@ export function AppShell({
   return (
     <div className="min-h-screen bg-[#0A0910] text-white flex">
       {/* Desktop Sidebar */}
-      <aside className="hidden lg:block shrink-0 sticky top-0 h-screen">
+      <aside className={`hidden lg:block shrink-0 sticky top-0 h-screen transition-[width] duration-200 ${sidebarWidth}`}>
         {sidebarContent}
       </aside>
 
@@ -196,7 +205,19 @@ export function AppShell({
           <div className="flex items-center gap-3 min-w-0">
             <button
               type="button"
-              onClick={() => setMobileMenuOpen(true)}
+              onClick={() => setSidebarOpen((open) => !open)}
+              className="hidden lg:inline-flex p-2 -ml-2 text-[#A6A2AE] hover:text-white rounded-md"
+              aria-label={sidebarOpen ? "Collapse sidebar" : "Expand sidebar"}
+              title={sidebarOpen ? "Collapse sidebar" : "Expand sidebar"}
+            >
+              {sidebarOpen ? <PanelLeftClose className="w-5 h-5" /> : <PanelLeftOpen className="w-5 h-5" />}
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setSidebarOpen(true);
+                setMobileMenuOpen(true);
+              }}
               className="lg:hidden p-2 -ml-2 text-[#A6A2AE] hover:text-white rounded-md"
               aria-label="Open navigation"
             >

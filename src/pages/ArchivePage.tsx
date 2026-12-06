@@ -1,8 +1,20 @@
 import { useCallback, useEffect, useState } from "react";
-import { RotateCcw } from "lucide-react";
+import { ArrowLeft, ArrowRight, RotateCcw } from "lucide-react";
 import { api } from "../services/api";
 import type { ArchivedRecord, Product } from "../types";
 import { formatDateTime, formatPHP } from "../utils/format";
+
+const ARCHIVED_SALES_PAGE_SIZE = 10;
+
+interface ArchivedSaleSnapshot {
+  saleNumber?: string;
+  recordedByName?: string;
+  createdAt?: number;
+  paymentMethod?: string;
+  itemCount?: number;
+  totalAmount?: number;
+  items?: Array<{ productName?: string; quantity?: number }>;
+}
 
 export function ArchivePage({
   onNotify,
@@ -12,6 +24,7 @@ export function ArchivePage({
   const [archivedProducts, setArchivedProducts] = useState<Product[]>([]);
   const [archiveEntries, setArchiveEntries] = useState<ArchivedRecord[]>([]);
   const [loading, setLoading] = useState(true);
+  const [salesPage, setSalesPage] = useState(0);
 
   const loadArchive = useCallback(async () => {
     setLoading(true);
@@ -44,6 +57,25 @@ export function ArchivePage({
     }
   };
 
+  const archivedSales = archiveEntries
+    .filter((entry) => entry.originalCollection === "sales")
+    .map((entry) => {
+      try {
+        return { entry, sale: JSON.parse(entry.snapshotJson) as ArchivedSaleSnapshot };
+      } catch {
+        return { entry, sale: null };
+      }
+    });
+  const otherArchiveEntries = archiveEntries.filter(
+    (entry) => entry.originalCollection !== "sales"
+  );
+  const salesPageCount = Math.max(1, Math.ceil(archivedSales.length / ARCHIVED_SALES_PAGE_SIZE));
+  const safeSalesPage = Math.min(salesPage, salesPageCount - 1);
+  const visibleArchivedSales = archivedSales.slice(
+    safeSalesPage * ARCHIVED_SALES_PAGE_SIZE,
+    (safeSalesPage + 1) * ARCHIVED_SALES_PAGE_SIZE
+  );
+
   return (
     <div className="space-y-6">
       <div>
@@ -51,7 +83,7 @@ export function ArchivePage({
           Archive Management
         </h1>
         <p className="text-sm text-[#A6A2AE] mt-1">
-          Review archived records and activity logs moved here after 30 days.
+          Review archived products, sales, expenses, investments, and activity logs.
         </p>
       </div>
 
@@ -117,13 +149,88 @@ export function ArchivePage({
         )}
       </div>
 
-      {archiveEntries.length > 0 && (
+      {archivedSales.length > 0 && (
+        <div className="overflow-hidden rounded-md border border-[#302B38] bg-[#14121A]">
+          <div className="border-b border-[#302B38] px-6 py-4">
+            <h2 className="text-base font-semibold text-white">Archived Sales</h2>
+            <p className="mt-1 text-xs text-[#77717F]">Archived transactions remain included in financial totals and audit reports.</p>
+          </div>
+          <div className="overflow-x-auto">
+            <table className="w-full border-collapse text-left">
+              <thead>
+                <tr className="border-b border-[#302B38] text-[11px] font-medium text-[#77717F]">
+                  <th className="px-5 py-3">Sale Reference</th>
+                  <th className="px-4 py-3">Items</th>
+                  <th className="px-4 py-3">Payment</th>
+                  <th className="px-4 py-3">Recorded By</th>
+                  <th className="px-4 py-3">Sale Date</th>
+                  <th className="px-4 py-3">Archived At</th>
+                  <th className="px-5 py-3 text-right">Total (PHP)</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-[#302B38] text-xs">
+                {visibleArchivedSales.map(({ entry, sale }) => (
+                  <tr key={entry._id} className="hover:bg-[#191720]/70">
+                    <td className="whitespace-nowrap px-5 py-3 font-mono-num font-medium text-white">
+                      {sale?.saleNumber || entry.recordTitle}
+                    </td>
+                    <td className="min-w-56 px-4 py-3 text-[#A6A2AE]">
+                      {sale?.items?.map((item) => `${item.productName || "Product"} ×${item.quantity ?? 0}`).join(", ") || "—"}
+                    </td>
+                    <td className="px-4 py-3 uppercase text-[#A6A2AE]">{sale?.paymentMethod || "—"}</td>
+                    <td className="px-4 py-3 text-[#A6A2AE]">{sale?.recordedByName || entry.archivedByName}</td>
+                    <td className="whitespace-nowrap px-4 py-3 font-mono-num text-[#A6A2AE]">
+                      {sale?.createdAt ? formatDateTime(sale.createdAt) : "—"}
+                    </td>
+                    <td className="whitespace-nowrap px-4 py-3 font-mono-num text-[#77717F]">
+                      {formatDateTime(entry.archivedAt)}
+                    </td>
+                    <td className="whitespace-nowrap px-5 py-3 text-right font-mono-num font-semibold text-[#C9B6FF]">
+                      {typeof sale?.totalAmount === "number" ? formatPHP(sale.totalAmount) : "—"}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          {archivedSales.length > ARCHIVED_SALES_PAGE_SIZE && (
+            <div className="flex items-center justify-between gap-3 border-t border-[#302B38] px-5 py-3">
+              <span className="text-[11px] text-[#77717F]">
+                Showing {safeSalesPage * ARCHIVED_SALES_PAGE_SIZE + 1}–{Math.min((safeSalesPage + 1) * ARCHIVED_SALES_PAGE_SIZE, archivedSales.length)} of {archivedSales.length} sales
+              </span>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setSalesPage((current) => Math.max(0, current - 1))}
+                  disabled={safeSalesPage === 0}
+                  aria-label="Previous archived sales page"
+                  className="rounded border border-[#302B38] p-1.5 text-[#A6A2AE] hover:bg-[#191720] hover:text-white disabled:cursor-not-allowed disabled:opacity-40"
+                >
+                  <ArrowLeft className="h-3.5 w-3.5" />
+                </button>
+                <span className="min-w-12 text-center text-[11px] text-[#A6A2AE]">{safeSalesPage + 1} / {salesPageCount}</span>
+                <button
+                  type="button"
+                  onClick={() => setSalesPage((current) => Math.min(salesPageCount - 1, current + 1))}
+                  disabled={safeSalesPage >= salesPageCount - 1}
+                  aria-label="Next archived sales page"
+                  className="rounded border border-[#302B38] p-1.5 text-[#A6A2AE] hover:bg-[#191720] hover:text-white disabled:cursor-not-allowed disabled:opacity-40"
+                >
+                  <ArrowRight className="h-3.5 w-3.5" />
+                </button>
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+
+      {otherArchiveEntries.length > 0 && (
         <div className="bg-[#14121A] border border-[#302B38] rounded-md overflow-hidden">
           <div className="px-6 py-4 border-b border-[#302B38]">
             <h2 className="text-base font-semibold text-white">Archived Records & Activity Logs</h2>
           </div>
           <div className="divide-y divide-[#302B38]">
-            {archiveEntries.map((entry) => (
+            {otherArchiveEntries.map((entry) => (
               <div
                 key={entry._id}
                 className="px-6 py-3 flex items-center justify-between text-xs"
