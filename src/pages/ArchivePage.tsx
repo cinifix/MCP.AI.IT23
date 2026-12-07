@@ -16,6 +16,22 @@ interface ArchivedSaleSnapshot {
   items?: Array<{ productName?: string; quantity?: number }>;
 }
 
+interface ArchivedExpenseSnapshot {
+  title?: string;
+  category?: string;
+  amount?: number;
+  expenseDate?: string;
+  recordedByName?: string;
+}
+
+interface ArchivedInvestmentSnapshot {
+  investorOrSource?: string;
+  description?: string;
+  amount?: number;
+  investmentDate?: string;
+  recordedByName?: string;
+}
+
 export function ArchivePage({
   onNotify,
 }: {
@@ -25,6 +41,7 @@ export function ArchivePage({
   const [archiveEntries, setArchiveEntries] = useState<ArchivedRecord[]>([]);
   const [loading, setLoading] = useState(true);
   const [salesPage, setSalesPage] = useState(0);
+  const [restoringId, setRestoringId] = useState<string | null>(null);
 
   const loadArchive = useCallback(async () => {
     setLoading(true);
@@ -57,6 +74,22 @@ export function ArchivePage({
     }
   };
 
+  const handleRestoreArchiveEntry = async (entry: ArchivedRecord) => {
+    setRestoringId(entry._id);
+    try {
+      await api.restoreArchivedRecord({
+        originalCollection: entry.originalCollection as "sales" | "expenses" | "investments" | "activityLogs",
+        originalId: entry.originalId,
+      });
+      onNotify("success", "Record restored", `${entry.recordTitle} moved back to its active module.`);
+      await loadArchive();
+    } catch (err) {
+      onNotify("error", "Restore failed", err instanceof Error ? err.message : undefined);
+    } finally {
+      setRestoringId(null);
+    }
+  };
+
   const archivedSales = archiveEntries
     .filter((entry) => entry.originalCollection === "sales")
     .map((entry) => {
@@ -66,8 +99,26 @@ export function ArchivePage({
         return { entry, sale: null };
       }
     });
+  const archivedExpenses = archiveEntries
+    .filter((entry) => entry.originalCollection === "expenses")
+    .map((entry) => {
+      try {
+        return { entry, expense: JSON.parse(entry.snapshotJson) as ArchivedExpenseSnapshot };
+      } catch {
+        return { entry, expense: null };
+      }
+    });
+  const archivedInvestments = archiveEntries
+    .filter((entry) => entry.originalCollection === "investments")
+    .map((entry) => {
+      try {
+        return { entry, investment: JSON.parse(entry.snapshotJson) as ArchivedInvestmentSnapshot };
+      } catch {
+        return { entry, investment: null };
+      }
+    });
   const otherArchiveEntries = archiveEntries.filter(
-    (entry) => entry.originalCollection !== "sales"
+    (entry) => !["sales", "expenses", "investments"].includes(entry.originalCollection)
   );
   const salesPageCount = Math.max(1, Math.ceil(archivedSales.length / ARCHIVED_SALES_PAGE_SIZE));
   const safeSalesPage = Math.min(salesPage, salesPageCount - 1);
@@ -83,7 +134,7 @@ export function ArchivePage({
           Archive Management
         </h1>
         <p className="text-sm text-[#A6A2AE] mt-1">
-          Review archived products, sales, expenses, investments, and activity logs.
+          Archived records stay in the database until you restore them.
         </p>
       </div>
 
@@ -129,7 +180,7 @@ export function ArchivePage({
                       {formatPHP(p.sellingPrice)}
                     </td>
                     <td className="py-3 px-4 font-mono-num text-[#77717F]">
-                      {formatDateTime(p.updatedAt)}
+                      {formatDateTime(p.archivedAt ?? p.updatedAt)}
                     </td>
                     <td className="py-3 px-6 text-right">
                       <button
@@ -166,6 +217,7 @@ export function ArchivePage({
                   <th className="px-4 py-3">Sale Date</th>
                   <th className="px-4 py-3">Archived At</th>
                   <th className="px-5 py-3 text-right">Total (PHP)</th>
+                  <th className="px-5 py-3 text-right">Action</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#302B38] text-xs">
@@ -187,6 +239,17 @@ export function ArchivePage({
                     </td>
                     <td className="whitespace-nowrap px-5 py-3 text-right font-mono-num font-semibold text-[#C9B6FF]">
                       {typeof sale?.totalAmount === "number" ? formatPHP(sale.totalAmount) : "—"}
+                    </td>
+                    <td className="whitespace-nowrap px-5 py-3 text-right">
+                      <button
+                        type="button"
+                        onClick={() => void handleRestoreArchiveEntry(entry)}
+                        disabled={restoringId === entry._id}
+                        className="inline-flex items-center gap-1.5 rounded border border-[#302B38] bg-[#191720] px-3 py-1.5 text-xs font-medium text-[#C9B6FF] transition-colors hover:border-[#C9B6FF] disabled:opacity-50"
+                      >
+                        <RotateCcw className="h-3.5 w-3.5" />
+                        {restoringId === entry._id ? "Restoring…" : "Restore"}
+                      </button>
                     </td>
                   </tr>
                 ))}
@@ -224,6 +287,124 @@ export function ArchivePage({
         </div>
       )}
 
+      <div className="bg-[#14121A] border border-[#302B38] rounded-md overflow-hidden">
+        <div className="px-6 py-4 border-b border-[#302B38]">
+          <h2 className="text-base font-semibold text-white">Archived Expenses</h2>
+          <p className="mt-1 text-xs text-[#77717F]">
+            {archivedExpenses.length} archived {archivedExpenses.length === 1 ? "expense" : "expenses"}
+          </p>
+        </div>
+        {archivedExpenses.length === 0 ? (
+          <div className="p-8 text-center text-xs text-[#77717F]">No archived expenses found.</div>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full border-collapse text-left">
+              <thead>
+                <tr className="border-b border-[#302B38] text-[11px] font-medium text-[#77717F]">
+                  <th className="px-5 py-3">Expense</th>
+                  <th className="px-4 py-3">Category</th>
+                  <th className="px-4 py-3">Expense Date</th>
+                  <th className="px-4 py-3">Recorded By</th>
+                  <th className="px-4 py-3">Archived At</th>
+                  <th className="px-5 py-3 text-right">Amount (PHP)</th>
+                  <th className="px-5 py-3 text-right">Action</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-[#302B38] text-xs">
+                {archivedExpenses.map(({ entry, expense }) => (
+                  <tr key={entry._id} className="hover:bg-[#191720]/70">
+                    <td className="px-5 py-3 font-medium text-white">
+                      {expense?.title || entry.recordTitle}
+                    </td>
+                    <td className="px-4 py-3 text-[#A6A2AE]">{expense?.category || "—"}</td>
+                    <td className="px-4 py-3 font-mono-num text-[#A6A2AE]">
+                      {expense?.expenseDate || "—"}
+                    </td>
+                    <td className="px-4 py-3 text-[#A6A2AE]">
+                      {expense?.recordedByName || entry.archivedByName}
+                    </td>
+                    <td className="whitespace-nowrap px-4 py-3 font-mono-num text-[#77717F]">
+                      {formatDateTime(entry.archivedAt)}
+                    </td>
+                    <td className="whitespace-nowrap px-5 py-3 text-right font-mono-num font-semibold text-[#C9B6FF]">
+                      {typeof expense?.amount === "number" ? formatPHP(expense.amount) : "—"}
+                    </td>
+                    <td className="whitespace-nowrap px-5 py-3 text-right">
+                      <button
+                        type="button"
+                        onClick={() => void handleRestoreArchiveEntry(entry)}
+                        disabled={restoringId === entry._id}
+                        className="inline-flex items-center gap-1.5 rounded border border-[#302B38] bg-[#191720] px-3 py-1.5 text-xs font-medium text-[#C9B6FF] transition-colors hover:border-[#C9B6FF] disabled:opacity-50"
+                      >
+                        <RotateCcw className="h-3.5 w-3.5" />
+                        {restoringId === entry._id ? "Restoring…" : "Restore"}
+                      </button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
+
+      <div className="bg-[#14121A] border border-[#302B38] rounded-md overflow-hidden">
+        <div className="px-6 py-4 border-b border-[#302B38]">
+          <h2 className="text-base font-semibold text-white">Archived Investments</h2>
+          <p className="mt-1 text-xs text-[#77717F]">
+            {archivedInvestments.length} archived {archivedInvestments.length === 1 ? "investment" : "investments"}
+          </p>
+        </div>
+        {archivedInvestments.length === 0 ? (
+          <div className="p-8 text-center text-xs text-[#77717F]">No archived investments found.</div>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full border-collapse text-left">
+              <thead>
+                <tr className="border-b border-[#302B38] text-[11px] font-medium text-[#77717F]">
+                  <th className="px-5 py-3">Source / Investor</th>
+                  <th className="px-4 py-3">Description</th>
+                  <th className="px-4 py-3">Date</th>
+                  <th className="px-4 py-3">Recorded By</th>
+                  <th className="px-4 py-3">Archived At</th>
+                  <th className="px-5 py-3 text-right">Amount (PHP)</th>
+                  <th className="px-5 py-3 text-right">Action</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-[#302B38] text-xs">
+                {archivedInvestments.map(({ entry, investment }) => (
+                  <tr key={entry._id} className="hover:bg-[#191720]/70">
+                    <td className="px-5 py-3 font-medium text-white">
+                      {investment?.investorOrSource || entry.recordTitle}
+                    </td>
+                    <td className="px-4 py-3 text-[#A6A2AE]">{investment?.description || "—"}</td>
+                    <td className="px-4 py-3 font-mono-num text-[#A6A2AE]">{investment?.investmentDate || "—"}</td>
+                    <td className="px-4 py-3 text-[#A6A2AE]">{investment?.recordedByName || entry.archivedByName}</td>
+                    <td className="whitespace-nowrap px-4 py-3 font-mono-num text-[#77717F]">
+                      {formatDateTime(entry.archivedAt)}
+                    </td>
+                    <td className="whitespace-nowrap px-5 py-3 text-right font-mono-num font-semibold text-[#C9B6FF]">
+                      {typeof investment?.amount === "number" ? formatPHP(investment.amount) : "—"}
+                    </td>
+                    <td className="whitespace-nowrap px-5 py-3 text-right">
+                      <button
+                        type="button"
+                        onClick={() => void handleRestoreArchiveEntry(entry)}
+                        disabled={restoringId === entry._id}
+                        className="inline-flex items-center gap-1.5 rounded border border-[#302B38] bg-[#191720] px-3 py-1.5 text-xs font-medium text-[#C9B6FF] transition-colors hover:border-[#C9B6FF] disabled:opacity-50"
+                      >
+                        <RotateCcw className="h-3.5 w-3.5" />
+                        {restoringId === entry._id ? "Restoring…" : "Restore"}
+                      </button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
+
       {otherArchiveEntries.length > 0 && (
         <div className="bg-[#14121A] border border-[#302B38] rounded-md overflow-hidden">
           <div className="px-6 py-4 border-b border-[#302B38]">
@@ -244,6 +425,17 @@ export function ArchivePage({
                 <span className="font-mono-num text-[#77717F]">
                   {formatDateTime(entry.archivedAt)}
                 </span>
+                {entry.originalCollection === "activityLogs" && (
+                  <button
+                    type="button"
+                    onClick={() => void handleRestoreArchiveEntry(entry)}
+                    disabled={restoringId === entry._id}
+                    className="ml-4 inline-flex items-center gap-1.5 rounded border border-[#302B38] bg-[#191720] px-3 py-1.5 text-xs font-medium text-[#C9B6FF] transition-colors hover:border-[#C9B6FF] disabled:opacity-50"
+                  >
+                    <RotateCcw className="h-3.5 w-3.5" />
+                    {restoringId === entry._id ? "Restoring…" : "Restore"}
+                  </button>
+                )}
               </div>
             ))}
           </div>

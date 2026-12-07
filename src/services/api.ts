@@ -62,8 +62,17 @@ async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
 
   const res = await fetch(path, {
     ...options,
+    cache: "no-store",
     headers,
   });
+
+  const contentType = res.headers.get("content-type") || "";
+  if (!contentType.toLowerCase().includes("application/json")) {
+    throw new ApiError(
+      "The web server returned a page instead of API data. Check that the site is connected to the CINI FIX AI backend server.",
+      res.status || 502
+    );
+  }
 
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
@@ -335,6 +344,14 @@ export const api = {
     request<{ archivedProducts: Product[]; archiveEntries: ArchivedRecord[] }>(
       "/api/logs/archive"
     ),
+
+  restoreArchivedRecord: (payload: {
+    originalCollection: "sales" | "expenses" | "investments" | "activityLogs";
+    originalId: string;
+  }) => request<{ success: boolean }>("/api/logs/archive/restore", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  }),
 
   getUsers: () => request<{ users: User[] }>("/api/users"),
 

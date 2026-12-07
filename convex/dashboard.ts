@@ -1,5 +1,6 @@
 import { queryGeneric as query } from "convex/server";
 import { v } from "convex/values";
+import { assertServerSecret, serverSecretArg } from "./serverAuth";
 
 function isExpiringWithinDays(expirationDate: string | undefined, days: number): boolean {
   if (!expirationDate) return false;
@@ -10,9 +11,11 @@ function isExpiringWithinDays(expirationDate: string | undefined, days: number):
 
 export const getOverview = query({
   args: {
+    ...serverSecretArg,
     period: v.optional(v.string()),
   },
   handler: async (ctx, args) => {
+    assertServerSecret(args.serverSecret);
     const now = Date.now();
     const dayMs = 24 * 60 * 60 * 1000;
     const startOfToday = new Date();
@@ -42,34 +45,38 @@ export const getOverview = query({
       ctx.db.query("inventoryAdjustments").collect(),
     ]);
 
-    const dailySales = sales
+    const activeSales = sales.filter((sale) => sale.archivedAt === undefined);
+    const activeExpenses = expenses.filter((expense) => expense.archivedAt === undefined);
+    const activeInvestments = investments.filter((investment) => investment.archivedAt === undefined);
+
+    const dailySales = activeSales
       .filter((s) => s.createdAt >= todayMs)
       .reduce((sum, s) => sum + s.totalAmount, 0);
-    const weeklySales = sales
+    const weeklySales = activeSales
       .filter((s) => s.createdAt >= weekMs)
       .reduce((sum, s) => sum + s.totalAmount, 0);
-    const monthlySales = sales
+    const monthlySales = activeSales
       .filter((s) => s.createdAt >= monthMs)
       .reduce((sum, s) => sum + s.totalAmount, 0);
 
-    const periodSales = sales
+    const periodSales = activeSales
       .filter((s) => s.createdAt >= periodStartMs)
       .reduce((sum, s) => sum + s.totalAmount, 0);
-    const periodExpenses = expenses
+    const periodExpenses = activeExpenses
       .filter((e) => {
         const d = new Date(e.expenseDate + "T00:00:00Z").getTime();
         return Number.isNaN(d) ? e.createdAt >= periodStartMs : d >= periodStartMs;
       })
       .reduce((sum, e) => sum + e.amount, 0);
-    const periodInvestments = investments
+    const periodInvestments = activeInvestments
       .filter((i) => {
         const d = new Date(i.investmentDate + "T00:00:00Z").getTime();
         return Number.isNaN(d) ? i.createdAt >= periodStartMs : d >= periodStartMs;
       })
       .reduce((sum, i) => sum + i.amount, 0);
 
-    const totalExpenses = expenses.reduce((sum, e) => sum + e.amount, 0);
-    const totalInvestments = investments.reduce((sum, i) => sum + i.amount, 0);
+    const totalExpenses = activeExpenses.reduce((sum, e) => sum + e.amount, 0);
+    const totalInvestments = activeInvestments.reduce((sum, i) => sum + i.amount, 0);
 
     const lowStockProducts = products
       .filter((p) => p.quantity <= p.minStockLevel)
@@ -85,7 +92,7 @@ export const getOverview = query({
       const d = new Date(now - i * dayMs).toISOString().slice(0, 10);
       chartBuckets.set(d, { date: d, sales: 0, transactions: 0 });
     }
-    for (const sale of sales) {
+    for (const sale of activeSales) {
       const d = new Date(sale.createdAt).toISOString().slice(0, 10);
       const bucket = chartBuckets.get(d);
       if (bucket) {
@@ -117,7 +124,7 @@ export const getOverview = query({
       lowStockProducts: lowStockProducts.slice(0, 8),
       expiringProducts: expiringProducts.slice(0, 8),
       salesChart: Array.from(chartBuckets.values()),
-      recentTransactions: sales.sort((a, b) => b.createdAt - a.createdAt).slice(0, 8),
+      recentTransactions: activeSales.sort((a, b) => b.createdAt - a.createdAt).slice(0, 8),
       recentInventoryActivities: adjustments
         .sort((a, b) => b.createdAt - a.createdAt)
         .slice(0, 8),

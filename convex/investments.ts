@@ -1,9 +1,11 @@
 import { mutationGeneric as mutation, queryGeneric as query } from "convex/server";
 import { v } from "convex/values";
+import { assertServerSecret, serverSecretArg } from "./serverAuth";
 
 export const list = query({
-  args: {},
-  handler: async (ctx) => {
+  args: { ...serverSecretArg },
+  handler: async (ctx, args) => {
+    assertServerSecret(args.serverSecret);
     const investments = await ctx.db.query("investments").collect();
     const sorted = investments.sort((a, b) => b.createdAt - a.createdAt);
     const totalInvestments = sorted.reduce((sum, i) => sum + i.amount, 0);
@@ -17,6 +19,7 @@ export const list = query({
 
 export const update = mutation({
   args: {
+    ...serverSecretArg,
     investmentId: v.id("investments"),
     investorOrSource: v.string(),
     amount: v.number(),
@@ -27,6 +30,7 @@ export const update = mutation({
     actorRole: v.string(),
   },
   handler: async (ctx, args) => {
+    assertServerSecret(args.serverSecret);
     const investment = await ctx.db.get(args.investmentId);
     if (!investment) throw new Error("Investment not found.");
     if (investment.archivedAt !== undefined) throw new Error("Archived investments cannot be edited.");
@@ -57,12 +61,14 @@ export const update = mutation({
 
 export const archive = mutation({
   args: {
+    ...serverSecretArg,
     investmentId: v.id("investments"),
     actorUserId: v.string(),
     actorName: v.string(),
     actorRole: v.string(),
   },
   handler: async (ctx, args) => {
+    assertServerSecret(args.serverSecret);
     const investment = await ctx.db.get(args.investmentId);
     if (!investment) throw new Error("Investment not found.");
     if (investment.archivedAt !== undefined) throw new Error("Investment is already archived.");
@@ -94,6 +100,7 @@ export const archive = mutation({
 
 export const create = mutation({
   args: {
+    ...serverSecretArg,
     investorOrSource: v.string(),
     amount: v.number(),
     description: v.string(),
@@ -103,6 +110,7 @@ export const create = mutation({
     actorRole: v.string(),
   },
   handler: async (ctx, args) => {
+    assertServerSecret(args.serverSecret);
     if (!Number.isFinite(args.amount) || args.amount <= 0) {
       throw new Error("Investment amount must be greater than zero.");
     }

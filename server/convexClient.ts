@@ -23,7 +23,21 @@ export function isConvexConfigured(): boolean {
 }
 
 export function createConvexClient(): ConvexHttpClient {
-  return new ConvexHttpClient(getConvexUrl());
+  const serverSecret = (process.env.CINI_FIX_SERVER_SECRET || "").trim();
+  if (serverSecret.length < 32) {
+    throw new ConvexConfigError(
+      "CINI_FIX_SERVER_SECRET must be a unique, random secret of at least 32 characters in the app server and Convex deployment."
+    );
+  }
+
+  const client = new ConvexHttpClient(getConvexUrl());
+  const rawQuery = client.query.bind(client);
+  const rawMutation = client.mutation.bind(client);
+  (client as any).query = (reference: unknown, args: Record<string, unknown>) =>
+    rawQuery(reference as any, { ...args, serverSecret } as any);
+  (client as any).mutation = (reference: unknown, args: Record<string, unknown>) =>
+    rawMutation(reference as any, { ...args, serverSecret } as any);
+  return client;
 }
 
 export function formatConvexError(err: unknown): string {
@@ -43,6 +57,9 @@ export const convexRefs = {
     createInitialSuperadmin: makeFunctionReference<"mutation">("users:createInitialSuperadmin"),
     createAccount: makeFunctionReference<"mutation">("users:createAccount"),
     updateAccountStatus: makeFunctionReference<"mutation">("users:updateAccountStatus"),
+    checkLoginLock: makeFunctionReference<"query">("users:checkLoginLock"),
+    recordLoginFailure: makeFunctionReference<"mutation">("users:recordLoginFailure"),
+    clearLoginFailures: makeFunctionReference<"mutation">("users:clearLoginFailures"),
   },
   products: {
     list: makeFunctionReference<"query">("products:list"),
@@ -84,6 +101,7 @@ export const convexRefs = {
   logs: {
     listActivityLogs: makeFunctionReference<"query">("logs:listActivityLogs"),
     listArchivedRecords: makeFunctionReference<"query">("logs:listArchivedRecords"),
+    restoreArchivedRecord: makeFunctionReference<"mutation">("logs:restoreArchivedRecord"),
   },
   seed: {
     seedRetailCatalog: makeFunctionReference<"mutation">("seed:seedRetailCatalog"),

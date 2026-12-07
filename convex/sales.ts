@@ -1,5 +1,6 @@
 import { mutationGeneric as mutation, queryGeneric as query } from "convex/server";
 import { v } from "convex/values";
+import { assertServerSecret, serverSecretArg } from "./serverAuth";
 
 function resolveRange(period?: string, startDate?: string, endDate?: string): { startMs: number; endMs: number } {
   const now = Date.now();
@@ -29,11 +30,13 @@ function resolveRange(period?: string, startDate?: string, endDate?: string): { 
 
 export const list = query({
   args: {
+    ...serverSecretArg,
     period: v.optional(v.string()),
     startDate: v.optional(v.string()),
     endDate: v.optional(v.string()),
   },
   handler: async (ctx, args) => {
+    assertServerSecret(args.serverSecret);
     const { startMs, endMs } = resolveRange(args.period ?? "all", args.startDate, args.endDate);
     const sales = await ctx.db.query("sales").collect();
     const filtered = sales
@@ -62,11 +65,13 @@ export const list = query({
 
 export const getSummary = query({
   args: {
+    ...serverSecretArg,
     period: v.optional(v.string()),
     startDate: v.optional(v.string()),
     endDate: v.optional(v.string()),
   },
   handler: async (ctx, args) => {
+    assertServerSecret(args.serverSecret);
     const period = args.period ?? "monthly";
     const { startMs, endMs } = resolveRange(period, args.startDate, args.endDate);
     const sales = (await ctx.db.query("sales").collect()).filter(
@@ -131,6 +136,7 @@ export const getSummary = query({
 
 export const recordSale = mutation({
   args: {
+    ...serverSecretArg,
     items: v.array(
       v.object({
         productId: v.id("products"),
@@ -144,6 +150,7 @@ export const recordSale = mutation({
     actorRole: v.string(),
   },
   handler: async (ctx, args) => {
+    assertServerSecret(args.serverSecret);
     if (args.items.length === 0) {
       throw new Error("A sale must contain at least one product.");
     }
@@ -273,12 +280,14 @@ export const recordSale = mutation({
 
 export const archive = mutation({
   args: {
+    ...serverSecretArg,
     saleId: v.id("sales"),
     actorUserId: v.string(),
     actorName: v.string(),
     actorRole: v.string(),
   },
   handler: async (ctx, args) => {
+    assertServerSecret(args.serverSecret);
     const sale = await ctx.db.get(args.saleId);
     if (!sale) throw new Error("Sale not found.");
     if (sale.archivedAt !== undefined) throw new Error("Sale is already archived.");

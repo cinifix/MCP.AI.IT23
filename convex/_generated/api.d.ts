@@ -17,6 +17,7 @@ import type * as logs from "../logs.js";
 import type * as products from "../products.js";
 import type * as sales from "../sales.js";
 import type * as seed from "../seed.js";
+import type * as serverAuth from "../serverAuth.js";
 import type * as users from "../users.js";
 
 import type {
@@ -35,6 +36,7 @@ declare const fullApi: ApiFromModules<{
   products: typeof products;
   sales: typeof sales;
   seed: typeof seed;
+  serverAuth: typeof serverAuth;
   users: typeof users;
 }>;
 

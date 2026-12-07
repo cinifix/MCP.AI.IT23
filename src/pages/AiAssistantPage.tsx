@@ -1,22 +1,17 @@
-import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import {
   Bookmark,
   Bot,
   CheckCircle2,
   ChevronDown,
   ChevronRight,
-  Database,
   Plus,
-  RefreshCw,
   Search,
   Send,
-  Server,
   ShieldAlert,
-  Wrench,
 } from "lucide-react";
 import { api } from "../services/api";
 import type {
-  AiStatusResponse,
   ChatTurn,
   ConversationThread,
   McpTraceStep,
@@ -211,16 +206,11 @@ export function AiAssistantPage({
   const [activeThreadId, setActiveThreadId] = useState<string>(initialThreads.activeThreadId);
   const [threadSearch, setThreadSearch] = useState("");
   const [savedOnly, setSavedOnly] = useState(false);
-  const [mobilePanel, setMobilePanel] = useState<"threads" | "chat" | "inspector">("chat");
+  const [mobilePanel, setMobilePanel] = useState<"threads" | "chat">("chat");
 
   const [input, setInput] = useState("");
   const [sending, setSending] = useState(false);
   const [confirmingId, setConfirmingId] = useState<string | null>(null);
-
-  const [mcpStatus, setMcpStatus] = useState<AiStatusResponse | null>(null);
-  const [recentToolRuns, setRecentToolRuns] = useState<
-    Array<{ toolName: string; status: string; durationMs: number; at: number }>
-  >([]);
 
   const messagesContainerRef = useRef<HTMLDivElement | null>(null);
 
@@ -234,23 +224,6 @@ export function AiAssistantPage({
       onNotify("error", "Conversation storage is full", "Your chat history could not be saved in this browser.");
     }
   }, [activeThreadId, currentUserId, onNotify, threads]);
-
-  const refreshMcpStatus = useCallback(async () => {
-    try {
-      const status = await api.getAiStatus();
-      setMcpStatus(status);
-    } catch (err) {
-      onNotify(
-        "error",
-        "Failed to check MCP status",
-        err instanceof Error ? err.message : undefined
-      );
-    }
-  }, [onNotify]);
-
-  useEffect(() => {
-    void refreshMcpStatus();
-  }, [refreshMcpStatus]);
 
   const activeThread =
     threads.find((t) => t.id === activeThreadId) ?? threads[0];
@@ -309,20 +282,6 @@ export function AiAssistantPage({
       }));
       const res = await api.sendAiChat(apiMessages);
 
-      if (res.trace && res.trace.length > 0) {
-        setRecentToolRuns((prev) =>
-          [
-            ...res.trace.map((t) => ({
-              toolName: t.toolName,
-              status: t.status,
-              durationMs: t.durationMs,
-              at: Date.now(),
-            })),
-            ...prev,
-          ].slice(0, 12)
-        );
-      }
-
       const assistantTurn: ChatTurn = {
         id: `msg-${Date.now()}-ai`,
         role: "assistant",
@@ -376,18 +335,6 @@ export function AiAssistantPage({
     setConfirmingId(confirmation.confirmationId);
     try {
       const res = await api.confirmAiAdjustment(confirmation);
-      setRecentToolRuns((prev) =>
-        [
-          ...res.trace.map((t) => ({
-            toolName: t.toolName,
-            status: t.status,
-            durationMs: t.durationMs,
-            at: Date.now(),
-          })),
-          ...prev,
-        ].slice(0, 12)
-      );
-
       const followUpTurn: ChatTurn = {
         id: `msg-${Date.now()}-confirmed`,
         role: "assistant",
@@ -477,18 +424,14 @@ export function AiAssistantPage({
           <h1 className="font-display text-2xl sm:text-3xl font-bold tracking-tight text-white">
             CINI FIX AI Workspace
           </h1>
-          <p className="text-xs sm:text-sm text-[#A6A2AE] mt-1 max-w-3xl leading-relaxed">
-            Natural-language inventory agent connected to live Convex records via Model Context
-            Protocol.
-          </p>
+         
         </div>
       </div>
 
-      <div className="grid grid-cols-3 gap-1 rounded-md border border-[#302B38] bg-[#14121A] p-1 lg:hidden">
+      <div className="grid grid-cols-2 gap-1 rounded-md border border-[#302B38] bg-[#14121A] p-1 lg:hidden">
         {([
           ["threads", "Chats"],
           ["chat", "Assistant"],
-          ["inspector", "MCP Status"],
         ] as const).map(([panel, label]) => (
           <button
             key={panel}
@@ -602,7 +545,7 @@ export function AiAssistantPage({
         </div>
 
         {/* CENTER PANEL: Main Chat Area */}
-        <div className={`${mobilePanel === "chat" ? "flex" : "hidden"} lg:col-span-6 min-h-0 bg-[#14121A] border border-[#302B38] rounded-md flex-col overflow-hidden lg:flex`}>
+        <div className={`${mobilePanel === "chat" ? "flex" : "hidden"} lg:col-span-9 min-h-0 bg-[#14121A] border border-[#302B38] rounded-md flex-col overflow-hidden lg:flex`}>
           <div className="px-3 sm:px-5 py-3 border-b border-[#302B38] flex items-center justify-between gap-2">
             <div className="flex items-center gap-2.5">
               <Bot className="w-4 h-4 text-[#C9B6FF]" />
@@ -811,124 +754,6 @@ export function AiAssistantPage({
           </form>
         </div>
 
-        {/* RIGHT PANEL: MCP Server Inspector */}
-        <div className={`${mobilePanel === "inspector" ? "flex" : "hidden"} lg:col-span-3 min-h-0 bg-[#14121A] border border-[#302B38] rounded-md flex-col overflow-hidden lg:flex`}>
-          <div className="px-4 py-3.5 border-b border-[#302B38] flex items-center justify-between">
-            <p className="text-xs font-semibold text-white">MCP Runtime Inspector</p>
-            <button
-              type="button"
-              onClick={refreshMcpStatus}
-              className="p-1.5 text-[#A6A2AE] hover:text-white rounded border border-[#302B38]"
-              aria-label="Refresh MCP status"
-            >
-              <RefreshCw className="w-3 h-3" />
-            </button>
-          </div>
-
-          <div className="min-h-0 p-4 space-y-5 overflow-y-auto overscroll-contain flex-1 text-xs">
-            {/* Connection States */}
-            <div className="space-y-2.5">
-              <div className="p-3 rounded bg-[#0A0910] border border-[#302B38] space-y-1">
-                <div className="flex items-center justify-between">
-                  <span className="flex items-center gap-1.5 text-[#A6A2AE]">
-                    <Server className="w-3.5 h-3.5 text-[#C9B6FF]" />
-                    MCP Server
-                  </span>
-                  <span
-                    className={
-                      mcpStatus?.connected ? "text-[#68C99A] font-medium" : "text-[#FF5B5B]"
-                    }
-                  >
-                    {mcpStatus?.connected ? "Connected" : "Disconnected"}
-                  </span>
-                </div>
-                <p className="text-[11px] font-mono-num text-[#77717F] truncate">
-                  {mcpStatus?.serverUrl || "/mcp"}
-                </p>
-              </div>
-
-              <div className="p-3 rounded bg-[#0A0910] border border-[#302B38] flex items-center justify-between">
-                <span className="flex items-center gap-1.5 text-[#A6A2AE]">
-                  <Database className="w-3.5 h-3.5 text-[#C9B6FF]" />
-                  Convex Cloud
-                </span>
-                <span
-                  className={
-                    mcpStatus?.convexConfigured
-                      ? "text-[#68C99A] font-medium"
-                      : "text-[#F4C76A]"
-                  }
-                >
-                  {mcpStatus?.convexConfigured ? "Configured" : "Not configured"}
-                </span>
-              </div>
-            </div>
-
-            {/* Discovered MCP Tools */}
-            <div>
-              <p className="text-[11px] font-medium text-[#77717F] mb-2">
-                Discovered MCP Tools ({mcpStatus?.tools.length ?? 0})
-              </p>
-              <div className="space-y-2">
-                {(mcpStatus?.tools ?? []).map((tool) => (
-                  <div
-                    key={tool.name}
-                    className="p-2.5 rounded bg-[#0A0910] border border-[#302B38]"
-                  >
-                    <p className="font-mono-num text-[11px] font-semibold text-[#C9B6FF] flex items-center gap-1.5">
-                      <Wrench className="w-3 h-3 shrink-0" />
-                      <span className="truncate">{tool.name}</span>
-                    </p>
-                    <p className="text-[11px] text-[#A6A2AE] mt-1 leading-relaxed">
-                      {tool.description}
-                    </p>
-                  </div>
-                ))}
-                {mcpStatus && mcpStatus.tools.length === 0 && (
-                  <p className="text-[11px] text-[#FF5B5B]">
-                    {mcpStatus.error || "No tools discovered."}
-                  </p>
-                )}
-              </div>
-            </div>
-
-            {/* Recent Tool Executions */}
-            <div>
-              <p className="text-[11px] font-medium text-[#77717F] mb-2">
-                Recent Tool Executions
-              </p>
-              {recentToolRuns.length === 0 ? (
-                <p className="text-[11px] text-[#77717F]">
-                  Tool executions in this session will appear here.
-                </p>
-              ) : (
-                <div className="space-y-1.5">
-                  {recentToolRuns.map((run, idx) => (
-                    <div
-                      key={idx}
-                      className="px-2.5 py-2 rounded bg-[#0A0910] border border-[#302B38] flex items-center justify-between gap-2"
-                    >
-                      <span className="font-mono-num text-[11px] text-white truncate">
-                        {run.toolName}
-                      </span>
-                      <span
-                        className={`font-mono-num text-[10px] shrink-0 ${
-                          run.status === "error"
-                            ? "text-[#FF5B5B]"
-                            : run.status === "awaiting_confirmation"
-                            ? "text-[#FF5B1F]"
-                            : "text-[#68C99A]"
-                        }`}
-                      >
-                        {run.durationMs}ms
-                      </span>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
-          </div>
-        </div>
       </div>
     </div>
   );

@@ -51,6 +51,53 @@ function filterInventoryProducts(products: Product[], filter: InventoryDownloadF
   }
 }
 
+const CATEGORY_SKU_PREFIXES: Record<string, string> = {
+  beverages: "BEV",
+  "pantry staples": "PAN",
+  "dairy & chilled": "DRY",
+  "snacks & biscuits": "SNK",
+  "household & care": "HHD",
+};
+
+function makeSkuBase(name: string, categoryName: string): string {
+  const categoryKey = categoryName.trim().toLowerCase();
+  const categoryPrefix = CATEGORY_SKU_PREFIXES[categoryKey] ||
+    categoryName
+      .normalize("NFKD")
+      .replace(/[\u0300-\u036f]/g, "")
+      .split(/[^a-zA-Z0-9]+/)
+      .filter(Boolean)
+      .map((part) => part[0])
+      .join("")
+      .slice(0, 3)
+      .toUpperCase() || "PRD";
+  const productSlug = name
+    .normalize("NFKD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toUpperCase()
+    .replace(/&/g, " AND ")
+    .replace(/[^A-Z0-9]+/g, "-")
+    .replace(/^-|-$/g, "")
+    .slice(0, 40)
+    .replace(/-+$/g, "");
+
+  return `${categoryPrefix}-${productSlug || "PRODUCT"}`;
+}
+
+function makeUniqueSku(name: string, categoryName: string, products: Product[], editingId?: string): string {
+  const base = makeSkuBase(name, categoryName);
+  const existingSkus = new Set(
+    products
+      .filter((product) => product._id !== editingId)
+      .map((product) => product.sku.trim().toUpperCase())
+  );
+  if (!existingSkus.has(base)) return base;
+
+  let suffix = 2;
+  while (existingSkus.has(`${base}-${suffix}`)) suffix += 1;
+  return `${base}-${suffix}`;
+}
+
 export function InventoryPage({
   onOpenProduct,
   onNotify,
@@ -121,6 +168,15 @@ export function InventoryPage({
   useEffect(() => {
     setCurrentPage(0);
   }, [search, categoryFilter, statusFilter]);
+
+  useEffect(() => {
+    if (!formState.name.trim() || !formState.categoryName.trim()) {
+      setFormState((current) => (current.sku ? { ...current, sku: "" } : current));
+      return;
+    }
+    const generatedSku = makeUniqueSku(formState.name, formState.categoryName, products, editingProduct?._id);
+    setFormState((current) => (current.sku === generatedSku ? current : { ...current, sku: generatedSku }));
+  }, [formState.name, formState.categoryName, products, editingProduct?._id]);
 
   const filteredProducts = products.filter((product) => {
     const query = search.trim().toLowerCase();
@@ -677,11 +733,13 @@ export function InventoryPage({
               <input
                 type="text"
                 required
+                readOnly
                 value={formState.sku}
-                onChange={(e) => setFormState({ ...formState, sku: e.target.value })}
-                placeholder="BEV-COKE-1L"
-                className="w-full px-3 py-2 bg-[#0A0910] border border-[#302B38] rounded-md text-xs text-white font-mono-num uppercase focus:outline-none focus:border-[#C9B6FF]"
+                placeholder="Generated from product name and category"
+                aria-describedby="generated-sku-help"
+                className="w-full px-3 py-2 bg-[#0A0910] border border-[#302B38] rounded-md text-xs text-[#A6A2AE] font-mono-num uppercase focus:outline-none focus:border-[#C9B6FF] read-only:cursor-not-allowed"
               />
+              <p id="generated-sku-help" className="mt-1 text-[11px] text-[#777281]">Generated automatically; duplicate codes receive a unique suffix.</p>
             </div>
 
             <div>

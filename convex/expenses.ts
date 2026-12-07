@@ -1,9 +1,11 @@
 import { mutationGeneric as mutation, queryGeneric as query } from "convex/server";
 import { v } from "convex/values";
+import { assertServerSecret, serverSecretArg } from "./serverAuth";
 
 export const list = query({
-  args: {},
-  handler: async (ctx) => {
+  args: { ...serverSecretArg },
+  handler: async (ctx, args) => {
+    assertServerSecret(args.serverSecret);
     const expenses = await ctx.db.query("expenses").collect();
     const sorted = expenses.sort((a, b) => b.createdAt - a.createdAt);
     const activeExpenses = sorted.filter((expense) => expense.archivedAt === undefined);
@@ -28,6 +30,7 @@ export const list = query({
 
 export const update = mutation({
   args: {
+    ...serverSecretArg,
     expenseId: v.id("expenses"),
     title: v.string(),
     category: v.string(),
@@ -39,6 +42,7 @@ export const update = mutation({
     actorRole: v.string(),
   },
   handler: async (ctx, args) => {
+    assertServerSecret(args.serverSecret);
     const expense = await ctx.db.get(args.expenseId);
     if (!expense) throw new Error("Expense not found.");
     if (expense.archivedAt !== undefined) throw new Error("Archived expenses cannot be edited.");
@@ -70,12 +74,14 @@ export const update = mutation({
 
 export const archive = mutation({
   args: {
+    ...serverSecretArg,
     expenseId: v.id("expenses"),
     actorUserId: v.string(),
     actorName: v.string(),
     actorRole: v.string(),
   },
   handler: async (ctx, args) => {
+    assertServerSecret(args.serverSecret);
     const expense = await ctx.db.get(args.expenseId);
     if (!expense) throw new Error("Expense not found.");
     if (expense.archivedAt !== undefined) throw new Error("Expense is already archived.");
@@ -107,6 +113,7 @@ export const archive = mutation({
 
 export const create = mutation({
   args: {
+    ...serverSecretArg,
     title: v.string(),
     category: v.string(),
     amount: v.number(),
@@ -117,6 +124,7 @@ export const create = mutation({
     actorRole: v.string(),
   },
   handler: async (ctx, args) => {
+    assertServerSecret(args.serverSecret);
     if (!Number.isFinite(args.amount) || args.amount <= 0) {
       throw new Error("Expense amount must be greater than zero.");
     }

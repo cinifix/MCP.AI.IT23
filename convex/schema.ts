@@ -21,6 +21,15 @@ export default defineSchema({
     loginCount: v.number(),
   }).index("by_userId", ["userId"]),
 
+  loginThrottles: defineTable({
+    scope: v.union(v.literal("ip"), v.literal("login")),
+    keyHash: v.string(),
+    attempts: v.number(),
+    windowStartedAt: v.number(),
+    lockedUntil: v.optional(v.number()),
+    updatedAt: v.number(),
+  }).index("by_key", ["keyHash"]),
+
   categories: defineTable({
     name: v.string(),
     description: v.optional(v.string()),
@@ -39,11 +48,13 @@ export default defineSchema({
     supplier: v.optional(v.string()),
     expirationDate: v.optional(v.string()),
     status: v.union(v.literal("active"), v.literal("archived")),
+    archivedAt: v.optional(v.number()),
     createdAt: v.number(),
     updatedAt: v.number(),
   })
     .index("by_sku", ["sku"])
     .index("by_status", ["status"])
+    .index("by_archivedAt", ["archivedAt"])
     .index("by_category", ["categoryName"]),
 
   sales: defineTable({
@@ -56,7 +67,9 @@ export default defineSchema({
     recordedByName: v.string(),
     createdAt: v.number(),
     archivedAt: v.optional(v.number()),
-  }).index("by_createdAt", ["createdAt"]),
+  })
+    .index("by_createdAt", ["createdAt"])
+    .index("by_archivedAt", ["archivedAt"]),
 
   saleItems: defineTable({
     saleId: v.id("sales"),
@@ -81,7 +94,9 @@ export default defineSchema({
     recordedByName: v.string(),
     createdAt: v.number(),
     archivedAt: v.optional(v.number()),
-  }).index("by_expenseDate", ["expenseDate"]),
+  })
+    .index("by_expenseDate", ["expenseDate"])
+    .index("by_archivedAt", ["archivedAt"]),
 
   investments: defineTable({
     investorOrSource: v.string(),
@@ -92,7 +107,9 @@ export default defineSchema({
     recordedByName: v.string(),
     createdAt: v.number(),
     archivedAt: v.optional(v.number()),
-  }).index("by_investmentDate", ["investmentDate"]),
+  })
+    .index("by_investmentDate", ["investmentDate"])
+    .index("by_archivedAt", ["archivedAt"]),
 
   inventoryAdjustments: defineTable({
     productId: v.id("products"),

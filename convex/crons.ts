@@ -1,13 +1,8 @@
 import { cronJobs } from "convex/server";
-import { internal } from "./_generated/api";
 
 const crons = cronJobs();
 
-// Singapore time 02:00 daily (18:00 UTC on the previous day).
-crons.daily(
-  "archive activity logs older than 30 days",
-  { hourUTC: 18 },
-  internal.logs.archiveExpiredActivityLogs
-);
+// Archived records are retained indefinitely. Do not schedule automatic
+// archival or deletion jobs; records are removed only by an explicit user action.
 
 export default crons;

@@ -5,9 +5,11 @@ import { createConvexClient, convexRefs } from "./convexClient.js";
 
 const scryptAsync = promisify(scryptCb);
 
-// Ephemeral fallback ensures tokens are signed securely even before SESSION_SECRET is configured
-const RUNTIME_SESSION_SECRET =
-  (process.env.SESSION_SECRET || "").trim() || randomBytes(32).toString("hex");
+const configuredSessionSecret = (process.env.SESSION_SECRET || "").trim();
+if (process.env.NODE_ENV === "production" && configuredSessionSecret.length < 32) {
+  throw new Error("SESSION_SECRET must be configured with at least 32 random characters in production.");
+}
+const RUNTIME_SESSION_SECRET = configuredSessionSecret || randomBytes(32).toString("hex");
 
 export interface AuthUser {
   _id: string;

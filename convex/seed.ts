@@ -1,13 +1,16 @@
 import { mutationGeneric as mutation } from "convex/server";
 import { v } from "convex/values";
+import { assertServerSecret, serverSecretArg } from "./serverAuth";
 
 export const seedRetailCatalog = mutation({
   args: {
+    ...serverSecretArg,
     actorUserId: v.string(),
     actorName: v.string(),
     actorRole: v.string(),
   },
   handler: async (ctx, args) => {
+    assertServerSecret(args.serverSecret);
     const existingProduct = await ctx.db.query("products").first();
     if (existingProduct) {
       return { seeded: false, message: "Inventory already contains products." };

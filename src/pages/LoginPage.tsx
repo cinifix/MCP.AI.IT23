@@ -1,7 +1,39 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { ArrowRight, Boxes, RefreshCw } from "lucide-react";
-import { api, setAuthToken } from "../services/api";
+import { ApiError, api, setAuthToken } from "../services/api";
 import type { User } from "../types";
+
+function getFriendlyConnectionError(error: unknown): string {
+  const message = error instanceof Error ? error.message.toLowerCase() : String(error).toLowerCase();
+  const isOnline = typeof navigator === "undefined" || navigator.onLine;
+
+  if (
+    !isOnline ||
+    error instanceof TypeError ||
+    /failed to fetch|network request failed|networkerror|connection timed out|offline/.test(message)
+  ) {
+    return "Low Internet Connection. Check your connection, then try again.";
+  }
+
+  if (
+    /convex|database|argumentvalidationerror|server error|deployment|backend|unavailable/.test(message) ||
+    (error instanceof ApiError && error.status >= 500)
+  ) {
+    return "Database Disconnected. The workspace server could not complete this request. Try again shortly.";
+  }
+
+  if (error instanceof ApiError && error.status === 401) {
+    return "Invalid email or password.";
+  }
+  if (error instanceof ApiError && error.status === 429) {
+    return error.message;
+  }
+  if (error instanceof ApiError && error.status === 400) {
+    return "Please check the email address and password, then try again.";
+  }
+
+  return "Database Disconnected. The workspace could not complete this request. Try again shortly.";
+}
 
 export function LoginPage({ onAuthenticated }: { onAuthenticated: (user: User) => void }) {
   const [checking, setChecking] = useState(true);
@@ -21,9 +53,9 @@ export function LoginPage({ onAuthenticated }: { onAuthenticated: (user: User) =
       const status = await api.getBootstrapStatus();
       setConvexConfigured(status.convexConfigured);
       setHasUsers(status.hasUsers);
-      if (status.error && status.convexConfigured) setConnectionError(status.error);
+      if (status.error && status.convexConfigured) setConnectionError(getFriendlyConnectionError(status.error));
     } catch (err) {
-      setConnectionError(err instanceof Error ? err.message : "Unable to verify backend connection.");
+      setConnectionError(getFriendlyConnectionError(err));
     } finally {
       setChecking(false);
     }
@@ -48,7 +80,7 @@ export function LoginPage({ onAuthenticated }: { onAuthenticated: (user: User) =
         onAuthenticated(res.user);
       }
     } catch (err) {
-      setFormError(err instanceof Error ? err.message : "Authentication failed.");
+      setFormError(getFriendlyConnectionError(err));
     } finally {
       setSubmitting(false);
     }
@@ -88,7 +120,7 @@ export function LoginPage({ onAuthenticated }: { onAuthenticated: (user: User) =
           </h1>
           <p className="login-description">
             {hasUsers
-              ? "Enter your administrator credentials to access inventory and AI tools."
+              ? ""
               : "Create your administrator account to get started."}
           </p>
 

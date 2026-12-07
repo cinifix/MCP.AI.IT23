@@ -23,7 +23,20 @@ export function isConvexConfigured(): boolean {
 }
 
 export function createConvexClient(): ConvexHttpClient {
-  return new ConvexHttpClient(getConvexUrl());
+  const serverSecret = (process.env.CINI_FIX_SERVER_SECRET || "").trim();
+  if (serverSecret.length < 32) {
+    throw new ConvexConfigError(
+      "CINI_FIX_SERVER_SECRET must be a unique, random secret of at least 32 characters in the MCP server and Convex deployment."
+    );
+  }
+  const client = new ConvexHttpClient(getConvexUrl());
+  const rawQuery = client.query.bind(client);
+  const rawMutation = client.mutation.bind(client);
+  (client as any).query = (reference: unknown, args: Record<string, unknown>) =>
+    rawQuery(reference as any, { ...args, serverSecret } as any);
+  (client as any).mutation = (reference: unknown, args: Record<string, unknown>) =>
+    rawMutation(reference as any, { ...args, serverSecret } as any);
+  return client;
 }
 
 export function formatConvexError(err: unknown): string {

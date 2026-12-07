@@ -45,26 +45,54 @@ export function ExpensesPage({
   const [notes, setNotes] = useState("");
   const [saving, setSaving] = useState(false);
 
-  const loadExpenses = useCallback(async () => {
-    setLoading(true);
+  const loadExpenses = useCallback(async (notifyFailure = false) => {
     try {
       const res = await api.getExpenses();
       setExpenses(res.activeExpenses ?? res.expenses.filter((expense) => !expense.archivedAt));
       setTotalExpenses(res.totalExpenses);
       setCategoryBreakdown(res.categoryBreakdown);
     } catch (err) {
-      onNotify(
-        "error",
-        "Failed to load expenses",
-        err instanceof Error ? err.message : undefined
-      );
+      // Polling failures should not repeatedly interrupt the user. The initial
+      // request below reports errors; subsequent requests keep the last data visible.
+      console.error("Failed to refresh expenses", err);
+      if (notifyFailure) {
+        onNotify(
+          "error",
+          "Failed to load expenses",
+          err instanceof Error ? err.message : undefined
+        );
+      }
     } finally {
       setLoading(false);
     }
   }, [onNotify]);
 
   useEffect(() => {
-    void loadExpenses();
+    let requestInFlight = false;
+
+    const refresh = async () => {
+      if (requestInFlight || document.visibilityState === "hidden") return;
+      requestInFlight = true;
+      try {
+        await loadExpenses(true);
+      } finally {
+        requestInFlight = false;
+      }
+    };
+
+    // The API reads from Convex. Refresh periodically so changes made elsewhere
+    // (including another signed-in session) appear without reloading the page.
+    void refresh();
+    const intervalId = window.setInterval(() => void refresh(), 5000);
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === "visible") void refresh();
+    };
+    document.addEventListener("visibilitychange", handleVisibilityChange);
+
+    return () => {
+      window.clearInterval(intervalId);
+      document.removeEventListener("visibilitychange", handleVisibilityChange);
+    };
   }, [loadExpenses]);
 
   const pageCount = Math.ceil(expenses.length / EXPENSE_PAGE_SIZE);

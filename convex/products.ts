@@ -1,5 +1,31 @@
 import { mutationGeneric as mutation, queryGeneric as query } from "convex/server";
 import { v } from "convex/values";
+import type { MutationCtx } from "./_generated/server";
+import type { Id } from "./_generated/dataModel";
+import { assertServerSecret, serverSecretArg } from "./serverAuth";
+
+async function uniqueProductSku(
+  ctx: MutationCtx,
+  requestedSku: string,
+  excludedProductId?: Id<"products">
+): Promise<string> {
+  const base = requestedSku.trim().toUpperCase();
+  if (!base) throw new Error("A product SKU is required.");
+
+  // Check active and archived products, case-insensitively, so archived SKUs
+  // cannot be accidentally reused and duplicates cannot enter through the API.
+  const products = await ctx.db.query("products").collect();
+  const used = new Set(
+    products
+      .filter((product) => product._id !== excludedProductId)
+      .map((product) => product.sku.trim().toUpperCase())
+  );
+  if (!used.has(base)) return base;
+
+  let suffix = 2;
+  while (used.has(`${base}-${suffix}`)) suffix += 1;
+  return `${base}-${suffix}`;
+}
 
 function isExpiringWithinDays(expirationDate: string | undefined, days: number): boolean {
   if (!expirationDate) return false;
@@ -18,12 +44,14 @@ function computeStockStatus(quantity: number, minStockLevel: number): "out_of_st
 
 export const list = query({
   args: {
+    ...serverSecretArg,
     searchQuery: v.optional(v.string()),
     category: v.optional(v.string()),
     stockStatus: v.optional(v.string()),
     includeArchived: v.optional(v.boolean()),
   },
   handler: async (ctx, args) => {
+    assertServerSecret(args.serverSecret);
     const allProducts = await ctx.db.query("products").collect();
     const q = (args.searchQuery ?? "").trim().toLowerCase();
     const cat = (args.category ?? "").trim().toLowerCase();
@@ -61,16 +89,18 @@ export const list = query({
 });
 
 export const listCategories = query({
-  args: {},
-  handler: async (ctx) => {
+  args: { ...serverSecretArg },
+  handler: async (ctx, args) => {
+    assertServerSecret(args.serverSecret);
     const categories = await ctx.db.query("categories").collect();
     return categories.sort((a, b) => a.name.localeCompare(b.name));
   },
 });
 
 export const getById = query({
-  args: { productId: v.id("products") },
+  args: { ...serverSecretArg, productId: v.id("products") },
   handler: async (ctx, args) => {
+    assertServerSecret(args.serverSecret);
     const product = await ctx.db.get(args.productId);
     if (!product) return null;
 
@@ -98,6 +128,7 @@ export const getById = query({
 
 export const create = mutation({
   args: {
+    ...serverSecretArg,
     name: v.string(),
     sku: v.string(),
     categoryName: v.string(),
@@ -113,17 +144,11 @@ export const create = mutation({
     actorRole: v.string(),
   },
   handler: async (ctx, args) => {
+    assertServerSecret(args.serverSecret);
     if (args.quantity < 0 || args.minStockLevel < 0 || args.costPrice < 0 || args.sellingPrice < 0) {
       throw new Error("Quantities and prices must be zero or positive.");
     }
-    const cleanSku = args.sku.trim().toUpperCase();
-    const existing = await ctx.db
-      .query("products")
-      .withIndex("by_sku", (q) => q.eq("sku", cleanSku))
-      .first();
-    if (existing) {
-      throw new Error(`SKU "${cleanSku}" is already assigned to another product.`);
-    }
+    const cleanSku = await uniqueProductSku(ctx, args.sku);
 
     const now = Date.now();
     const cleanCat = args.categoryName.trim();
@@ -185,6 +210,7 @@ export const create = mutation({
 
 export const update = mutation({
   args: {
+    ...serverSecretArg,
     productId: v.id("products"),
     name: v.string(),
     sku: v.string(),
@@ -200,6 +226,7 @@ export const update = mutation({
     actorRole: v.string(),
   },
   handler: async (ctx, args) => {
+    assertServerSecret(args.serverSecret);
     const existing = await ctx.db.get(args.productId);
     if (!existing) {
       throw new Error("Product not found.");
@@ -208,16 +235,7 @@ export const update = mutation({
       throw new Error("Stock threshold and prices cannot be negative.");
     }
 
-    const cleanSku = args.sku.trim().toUpperCase();
-    if (cleanSku !== existing.sku) {
-      const duplicate = await ctx.db
-        .query("products")
-        .withIndex("by_sku", (q) => q.eq("sku", cleanSku))
-        .first();
-      if (duplicate) {
-        throw new Error(`SKU "${cleanSku}" is already used by ${duplicate.name}.`);
-      }
-    }
+    const cleanSku = await uniqueProductSku(ctx, args.sku, args.productId);
 
     const now = Date.now();
     const cleanCat = args.categoryName.trim();
@@ -259,18 +277,20 @@ export const update = mutation({
 
 export const archive = mutation({
   args: {
+    ...serverSecretArg,
     productId: v.id("products"),
     actorUserId: v.string(),
     actorName: v.string(),
     actorRole: v.string(),
   },
   handler: async (ctx, args) => {
+    assertServerSecret(args.serverSecret);
     const product = await ctx.db.get(args.productId);
     if (!product) throw new Error("Product not found.");
     if (product.status === "archived") throw new Error("Product is already archived.");
 
     const now = Date.now();
-    await ctx.db.patch(args.productId, { status: "archived", updatedAt: now });
+    await ctx.db.patch(args.productId, { status: "archived", archivedAt: now, updatedAt: now });
 
     await ctx.db.insert("archivedRecords", {
       originalCollection: "products",
@@ -299,16 +319,23 @@ export const archive = mutation({
 
 export const restore = mutation({
   args: {
+    ...serverSecretArg,
     productId: v.id("products"),
     actorUserId: v.string(),
     actorName: v.string(),
     actorRole: v.string(),
   },
   handler: async (ctx, args) => {
+    assertServerSecret(args.serverSecret);
     const product = await ctx.db.get(args.productId);
     if (!product) throw new Error("Product not found.");
     const now = Date.now();
-    await ctx.db.patch(args.productId, { status: "active", updatedAt: now });
+    await ctx.db.patch(args.productId, { status: "active", archivedAt: undefined, updatedAt: now });
+    const archivedEntries = await ctx.db.query("archivedRecords").collect();
+    const archiveEntry = archivedEntries.find(
+      (entry) => entry.originalCollection === "products" && entry.originalId === String(args.productId)
+    );
+    if (archiveEntry) await ctx.db.delete(archiveEntry._id);
 
     await ctx.db.insert("activityLogs", {
       userId: args.actorUserId,
@@ -327,6 +354,7 @@ export const restore = mutation({
 
 export const adjustInventory = mutation({
   args: {
+    ...serverSecretArg,
     productId: v.id("products"),
     adjustmentType: v.union(v.literal("add"), v.literal("subtract"), v.literal("set")),
     quantity: v.number(),
@@ -337,6 +365,7 @@ export const adjustInventory = mutation({
     actorRole: v.string(),
   },
   handler: async (ctx, args) => {
+    assertServerSecret(args.serverSecret);
     if (!Number.isFinite(args.quantity) || args.quantity < 0) {
       throw new Error("Adjustment quantity must be a non-negative number.");
     }
@@ -418,10 +447,12 @@ export const adjustInventory = mutation({
 
 export const getLowStock = query({
   args: {
+    ...serverSecretArg,
     threshold: v.optional(v.number()),
     category: v.optional(v.string()),
   },
   handler: async (ctx, args) => {
+    assertServerSecret(args.serverSecret);
     const products = await ctx.db
       .query("products")
       .withIndex("by_status", (q) => q.eq("status", "active"))
@@ -456,9 +487,11 @@ export const getLowStock = query({
 
 export const getExpiringSoon = query({
   args: {
+    ...serverSecretArg,
     days: v.optional(v.number()),
   },
   handler: async (ctx, args) => {
+    assertServerSecret(args.serverSecret);
     const windowDays = args.days ?? 30;
     const products = await ctx.db
       .query("products")

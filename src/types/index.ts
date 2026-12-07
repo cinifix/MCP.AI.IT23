@@ -25,6 +25,7 @@ export interface Product {
   supplier?: string;
   expirationDate?: string;
   status: "active" | "archived";
+  archivedAt?: number;
   computedStatus?: StockStatus;
   isExpiringSoon?: boolean;
   createdAt: number;

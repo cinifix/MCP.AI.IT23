@@ -124,6 +124,9 @@ Defined in `convex/schema.ts`:
    - `CONVEX_URL` — Your Convex Cloud deployment URL
    - `MCP_SERVER_URL` *(optional until deployed)* — URL of the standalone MCP server (e.g. `http://127.0.0.1:4000/mcp`)
    - `MCP_AUTH_TOKEN` — Matching Bearer secret configured on `mcp-server/`
+   - `CINI_FIX_SERVER_SECRET` — Generate 32 random bytes (64 hex characters); use the same value in root `.env`, `mcp-server/.env`, and the Convex deployment environment. Public Convex functions reject calls without it.
+   - `SESSION_SECRET` — A separate random value of at least 32 characters for persistent production sessions.
+   - Deploy the updated Convex functions after setting the Convex secret with `npx convex deploy` (or `npx convex dev` for development).
 5. **Run the CINI FIX AI web application**:
    ```bash
    npm run dev

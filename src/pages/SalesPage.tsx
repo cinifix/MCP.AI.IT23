@@ -32,8 +32,7 @@ export function SalesPage({
   const [customerNote, setCustomerNote] = useState("");
   const [submitting, setSubmitting] = useState(false);
 
-  const loadData = useCallback(async () => {
-    setLoading(true);
+  const loadData = useCallback(async (notifyFailure = true) => {
     try {
       const [salesRes, prodRes] = await Promise.all([
         api.getSales(period),
@@ -43,14 +42,41 @@ export function SalesPage({
       setSummary(salesRes.summary);
       setProducts(prodRes.products.filter((p) => p.quantity > 0));
     } catch (err) {
-      onNotify("error", "Failed to load sales", err instanceof Error ? err.message : undefined);
+      console.error("Failed to refresh sales", err);
+      if (notifyFailure) {
+        onNotify("error", "Failed to load sales", err instanceof Error ? err.message : undefined);
+      }
     } finally {
       setLoading(false);
     }
   }, [period, onNotify]);
 
   useEffect(() => {
-    void loadData();
+    let requestInFlight = false;
+
+    const refresh = async (notifyFailure = false) => {
+      if (requestInFlight || document.visibilityState === "hidden") return;
+      requestInFlight = true;
+      try {
+        await loadData(notifyFailure);
+      } finally {
+        requestInFlight = false;
+      }
+    };
+
+    // Sales and sellable stock are read from Convex through the authenticated API.
+    // Refresh so transactions recorded in another session appear automatically.
+    void refresh(true);
+    const intervalId = window.setInterval(() => void refresh(), 5000);
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === "visible") void refresh();
+    };
+    document.addEventListener("visibilitychange", handleVisibilityChange);
+
+    return () => {
+      window.clearInterval(intervalId);
+      document.removeEventListener("visibilitychange", handleVisibilityChange);
+    };
   }, [loadData]);
 
   useEffect(() => {
