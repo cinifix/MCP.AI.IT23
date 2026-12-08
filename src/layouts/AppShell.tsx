@@ -1,9 +1,10 @@
-import { useState, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import {
   Activity,
   Archive,
   Bot,
   Box,
+  Boxes,
   ClipboardList,
   LayoutDashboard,
   LogOut,
@@ -24,7 +25,7 @@ import { QuickAiChat } from "../components/ui/QuickAiChat";
 interface NavItem {
   id: AppPage;
   label: string;
-  group: "Operations" | "Intelligence" | "Governance";
+  group: "Operations" | "Intelligence" | "Governance" | "Account";
   icon: typeof LayoutDashboard;
   superadminOnly?: boolean;
 }
@@ -47,8 +48,19 @@ const NAV_ITEMS: NavItem[] = [
     icon: Users,
     superadminOnly: true,
   },
-  { id: "settings", label: "Settings", group: "Governance", icon: Settings },
+  { id: "settings", label: "Settings", group: "Account", icon: Settings },
 ];
+
+const NAV_GROUPS: NavItem["group"][] = ["Operations", "Intelligence", "Governance", "Account"];
+
+function getInitials(name: string): string {
+  return name
+    .trim()
+    .split(/\s+/)
+    .slice(0, 2)
+    .map((part) => part.charAt(0).toUpperCase())
+    .join("") || "U";
+}
 
 const PAGE_LABELS: Record<AppPage, string> = {
   dashboard: "Dashboard",
@@ -82,102 +94,115 @@ export function AppShell({
   children: ReactNode;
 }) {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [mobileDrawerMounted, setMobileDrawerMounted] = useState(false);
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [quickAiOpen, setQuickAiOpen] = useState(false);
+  const mobileDrawerRef = useRef<HTMLElement>(null);
+  const closeTimerRef = useRef<number | null>(null);
 
   const visibleItems = NAV_ITEMS.filter(
     (item) => !item.superadminOnly || user.role === "SUPERADMIN"
   );
 
-  const groups: Array<"Operations" | "Intelligence" | "Governance"> = [
-    "Operations",
-    "Intelligence",
-    "Governance",
-  ];
+  const openMobileDrawer = () => {
+    if (closeTimerRef.current !== null) window.clearTimeout(closeTimerRef.current);
+    setSidebarOpen(true);
+    setMobileDrawerMounted(true);
+    window.requestAnimationFrame(() => setMobileMenuOpen(true));
+  };
+
+  const closeMobileDrawer = useCallback(() => {
+    setMobileMenuOpen(false);
+    if (closeTimerRef.current !== null) window.clearTimeout(closeTimerRef.current);
+    closeTimerRef.current = window.setTimeout(() => setMobileDrawerMounted(false), 240);
+  }, []);
+
+  useEffect(() => {
+    if (!mobileDrawerMounted) return;
+    const previousOverflow = document.body.style.overflow;
+    const previouslyFocused = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    document.body.style.overflow = "hidden";
+    window.requestAnimationFrame(() => {
+      mobileDrawerRef.current?.querySelector<HTMLElement>('button:not([disabled]), a[href], input:not([disabled]), [tabindex]:not([tabindex="-1"])')?.focus();
+    });
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        closeMobileDrawer();
+        return;
+      }
+      if (event.key !== "Tab" || !mobileDrawerRef.current) return;
+      const focusable = Array.from(mobileDrawerRef.current.querySelectorAll<HTMLElement>('button:not([disabled]), a[href], input:not([disabled]), [tabindex]:not([tabindex="-1"])')).filter((element) => element.offsetParent !== null);
+      if (!focusable.length) return;
+      const first = focusable[0];
+      const last = focusable[focusable.length - 1];
+      if (event.shiftKey && document.activeElement === first) {
+        event.preventDefault();
+        last.focus();
+      } else if (!event.shiftKey && document.activeElement === last) {
+        event.preventDefault();
+        first.focus();
+      }
+    };
+    document.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.body.style.overflow = previousOverflow;
+      document.removeEventListener("keydown", onKeyDown);
+      if (previouslyFocused?.isConnected) previouslyFocused.focus();
+    };
+  }, [mobileDrawerMounted, closeMobileDrawer]);
+
+  useEffect(() => () => {
+    if (closeTimerRef.current !== null) window.clearTimeout(closeTimerRef.current);
+  }, []);
 
   const handleSelect = (page: AppPage) => {
     onNavigate(page);
-    setMobileMenuOpen(false);
+    closeMobileDrawer();
   };
 
   const sidebarWidth = sidebarOpen ? "w-64" : "w-[72px]";
   const sidebarContent = (
-    <div className={`flex h-full flex-col border-r border-[#302B38] bg-[#14121A] transition-[width] duration-200 ${sidebarWidth}`}>
-      <div className={`${sidebarOpen ? "px-6" : "px-3"} py-5 border-b border-[#302B38]`}>
-        <div className="flex items-center justify-between">
-          <span className="font-display text-lg font-bold tracking-tight text-white whitespace-nowrap">
-            {sidebarOpen ? "CINI FIX AI" : "CF"}
-          </span>
-          <button
-            type="button"
-            onClick={() => setMobileMenuOpen(false)}
-            className="lg:hidden text-[#A6A2AE] hover:text-white p-1"
-            aria-label="Close navigation"
-          >
-            <X className="w-4 h-4" />
-          </button>
-        </div>
-        {sidebarOpen && <p className="text-xs text-[#77717F] mt-1">Manage Smarter. Stock Better.</p>}
+    <div className={`app-sidebar ${sidebarOpen ? "is-expanded" : "is-collapsed"}`}>
+      <div className="sidebar-brand">
+        <span className="sidebar-brand-mark" aria-hidden="true"><Boxes className="h-5 w-5" /></span>
+        {sidebarOpen ? <div className="min-w-0"><span className="sidebar-brand-name">CINI FIX AI</span><p className="sidebar-brand-tagline">Manage Smarter. Stock Better.</p></div> : <span className="sidebar-brand-short">CF</span>}
+        <button type="button" onClick={closeMobileDrawer} className="sidebar-close lg:hidden" aria-label="Close navigation"><X className="h-4 w-4" /></button>
       </div>
 
-      <nav className={`flex-1 ${sidebarOpen ? "px-3" : "px-2"} py-5 space-y-6 overflow-y-auto`} aria-label="Primary navigation">
-        {groups.map((group) => {
-          const items = visibleItems.filter((i) => i.group === group);
+      <nav className="sidebar-nav" aria-label="Primary navigation">
+        {NAV_GROUPS.map((group) => {
+          const items = visibleItems.filter((item) => item.group === group);
           if (items.length === 0) return null;
           return (
-            <div key={group}>
-              {sidebarOpen && <p className="px-3 text-[11px] font-medium text-[#77717F] mb-2">{group}</p>}
-              <div className="space-y-1">
+            <section className="sidebar-group" key={group} aria-label={group}>
+              {sidebarOpen && <h2 className="sidebar-group-heading">{group}</h2>}
+              <div className="sidebar-group-card">
                 {items.map((item) => {
                   const Icon = item.icon;
-                  const isActive =
-                    activePage === item.id ||
-                    (item.id === "inventory" && activePage === "product-details");
+                  const isActive = activePage === item.id || (item.id === "inventory" && activePage === "product-details");
                   return (
-                    <button
-                      key={item.id}
-                      type="button"
-                      onClick={() => handleSelect(item.id)}
-                      title={sidebarOpen ? undefined : item.label}
-                      aria-label={item.label}
-                      className={`w-full flex items-center ${sidebarOpen ? "justify-start gap-3 px-3" : "justify-center px-2"} py-2 rounded-md text-sm transition-colors whitespace-nowrap ${
-                        isActive
-                          ? "bg-[#191720] text-[#C9B6FF] font-medium border border-[#302B38]"
-                          : "text-[#A6A2AE] hover:text-white hover:bg-[#191720]/60 border border-transparent"
-                      }`}
-                    >
-                      <Icon
-                        className={`w-4 h-4 shrink-0 ${
-                          isActive ? "text-[#C9B6FF]" : "text-[#77717F]"
-                        }`}
-                      />
-                      {sidebarOpen && <span className="truncate">{item.label}</span>}
+                    <button key={item.id} type="button" onClick={() => handleSelect(item.id)} title={sidebarOpen ? undefined : item.label} aria-label={item.label} aria-current={isActive ? "page" : undefined} className={`sidebar-nav-link ${isActive ? "is-active" : ""}`}>
+                      <Icon className="sidebar-nav-icon" aria-hidden="true" />
+                      {sidebarOpen && <span className="sidebar-nav-label">{item.label}</span>}
+                      {isActive && <span className="sidebar-active-indicator" aria-hidden="true" />}
                     </button>
                   );
                 })}
               </div>
-            </div>
+            </section>
           );
         })}
       </nav>
 
-      <div className={`${sidebarOpen ? "p-4" : "p-3"} border-t border-[#302B38] bg-[#14121A]`}>
-        <div className={`flex items-center ${sidebarOpen ? "justify-between" : "justify-center"} gap-2`}>
-          {sidebarOpen && <div className="min-w-0">
-            <p className="text-xs font-medium text-white truncate">{user.name}</p>
-            <p className="text-[11px] text-[#A6A2AE] truncate">
-              {user.role} · {user.email}
-            </p>
-          </div>}
-          <button
-            type="button"
-            onClick={onLogout}
-            title="Sign out"
-            className="p-2 text-[#A6A2AE] hover:text-[#FF5B5B] hover:bg-[#191720] rounded-md transition-colors shrink-0"
-            aria-label="Sign out"
-          >
-            <LogOut className="w-4 h-4" />
-          </button>
+      <div className="sidebar-footer">
+        <div className="sidebar-profile">
+          <span className="sidebar-avatar" aria-hidden="true">{getInitials(user.name)}</span>
+          {sidebarOpen && <div className="sidebar-profile-info"><p className="sidebar-profile-name">{user.name}</p><span className="sidebar-role-badge">{user.role}</span><p className="sidebar-profile-email" title={user.email}>{user.email}</p></div>}
+        </div>
+        <div className="sidebar-footer-actions">
+          <button type="button" onClick={() => handleSelect("settings")} title="Settings" aria-label="Settings" className="sidebar-footer-button"><Settings className="h-4 w-4" aria-hidden="true" /></button>
+          <button type="button" onClick={() => { closeMobileDrawer(); onLogout(); }} title="Sign out" className="sidebar-footer-button is-logout" aria-label="Sign out"><LogOut className="h-4 w-4" aria-hidden="true" /></button>
         </div>
       </div>
     </div>
@@ -191,13 +216,12 @@ export function AppShell({
       </aside>
 
       {/* Mobile Sidebar Overlay */}
-      {mobileMenuOpen && (
-        <div className="fixed inset-0 z-50 lg:hidden flex">
-          <div
-            className="fixed inset-0 bg-black/75"
-            onClick={() => setMobileMenuOpen(false)}
-          />
-          <div className="relative z-10 h-full">{sidebarContent}</div>
+      {mobileDrawerMounted && (
+        <div className={`sidebar-mobile-overlay ${mobileMenuOpen ? "is-open" : "is-closing"}`}>
+          <button type="button" className="sidebar-mobile-backdrop" aria-label="Close navigation" onClick={closeMobileDrawer} tabIndex={-1} />
+          <aside ref={mobileDrawerRef} className="sidebar-mobile-drawer" role="dialog" aria-modal="true" aria-label="Primary navigation">
+            {sidebarContent}
+          </aside>
         </div>
       )}
 
@@ -216,10 +240,7 @@ export function AppShell({
             </button>
             <button
               type="button"
-              onClick={() => {
-                setSidebarOpen(true);
-                setMobileMenuOpen(true);
-              }}
+              onClick={openMobileDrawer}
               className="lg:hidden p-2 -ml-2 text-[#A6A2AE] hover:text-white rounded-md"
               aria-label="Open navigation"
             >
