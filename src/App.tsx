@@ -1,22 +1,31 @@
-import { useCallback, useEffect, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { ApiError, api, getAuthToken, setAuthToken } from "./services/api";
 import type { AppPage, User } from "./types";
 import { AppShell } from "./layouts/AppShell";
 import { ToastContainer, type ToastMessage } from "./components/ui/Toast";
 import { LoginPage } from "./pages/LoginPage";
-import { DashboardPage } from "./pages/DashboardPage";
-import { InventoryPage } from "./pages/InventoryPage";
-import { ProductDetailsPage } from "./pages/ProductDetailsPage";
-import { SalesPage } from "./pages/SalesPage";
-import { ExpensesPage } from "./pages/ExpensesPage";
-import { InvestmentsPage } from "./pages/InvestmentsPage";
-import { AuditPage } from "./pages/AuditPage";
-import { AiAssistantPage } from "./pages/AiAssistantPage";
-import { ActivityLogsPage } from "./pages/ActivityLogsPage";
-import { DevicesPage } from "./pages/DevicesPage";
-import { ArchivePage } from "./pages/ArchivePage";
-import { UserManagementPage } from "./pages/UserManagementPage";
-import { SettingsPage } from "./pages/SettingsPage";
+
+const DashboardPage = lazy(() => import("./pages/DashboardPage").then((m) => ({ default: m.DashboardPage })));
+const InventoryPage = lazy(() => import("./pages/InventoryPage").then((m) => ({ default: m.InventoryPage })));
+const ProductDetailsPage = lazy(() => import("./pages/ProductDetailsPage").then((m) => ({ default: m.ProductDetailsPage })));
+const SalesPage = lazy(() => import("./pages/SalesPage").then((m) => ({ default: m.SalesPage })));
+const ExpensesPage = lazy(() => import("./pages/ExpensesPage").then((m) => ({ default: m.ExpensesPage })));
+const InvestmentsPage = lazy(() => import("./pages/InvestmentsPage").then((m) => ({ default: m.InvestmentsPage })));
+const AuditPage = lazy(() => import("./pages/AuditPage").then((m) => ({ default: m.AuditPage })));
+const AiAssistantPage = lazy(() => import("./pages/AiAssistantPage").then((m) => ({ default: m.AiAssistantPage })));
+const ActivityLogsPage = lazy(() => import("./pages/ActivityLogsPage").then((m) => ({ default: m.ActivityLogsPage })));
+const DevicesPage = lazy(() => import("./pages/DevicesPage").then((m) => ({ default: m.DevicesPage })));
+const ArchivePage = lazy(() => import("./pages/ArchivePage").then((m) => ({ default: m.ArchivePage })));
+const UserManagementPage = lazy(() => import("./pages/UserManagementPage").then((m) => ({ default: m.UserManagementPage })));
+const SettingsPage = lazy(() => import("./pages/SettingsPage").then((m) => ({ default: m.SettingsPage })));
+const LandingPage = lazy(() => import("./pages/LandingPage").then((m) => ({ default: m.LandingPage })));
+
+type PublicRoute = "landing" | "get-started" | "workspace";
+
+function getInitialPublicRoute(hasSavedSession: boolean): PublicRoute {
+  if (hasSavedSession) return "workspace";
+  return window.location.pathname === "/get-started" ? "get-started" : "landing";
+}
 
 const PAGE_KEY = "cini-fix-ai.active-page";
 const PRODUCT_KEY = "cini-fix-ai.selected-product";
@@ -93,6 +102,7 @@ function getInitialPage(hasSession: boolean): AppPage {
 
 export default function App() {
   const [hasSavedSession] = useState(() => Boolean(getAuthToken()));
+  const [publicRoute, setPublicRoute] = useState<PublicRoute>(() => getInitialPublicRoute(hasSavedSession));
   const [user, setUser] = useState<User | null>(null);
   const [restoringSession, setRestoringSession] = useState(hasSavedSession);
   const [activePage, setActivePage] = useState<AppPage>(() => getInitialPage(hasSavedSession));
@@ -100,6 +110,22 @@ export default function App() {
     hasSavedSession ? readSessionValue(PRODUCT_KEY) : null
   );
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
+  const lastAnalyticsPage = useRef<AppPage | null>(null);
+
+  useEffect(() => {
+    if (!user || user.analyticsConsent !== "accepted" || !getAuthToken()) return;
+    const previousPage = lastAnalyticsPage.current;
+    lastAnalyticsPage.current = activePage;
+    // Keep optional analytics off the critical path for dashboard/page loading.
+    const timer = window.setTimeout(() => {
+      void api.trackAnalyticsEvent("page_view", activePage).catch(() => undefined);
+      if (previousPage && previousPage !== activePage) {
+        void api.trackAnalyticsEvent("navigation", activePage).catch(() => undefined);
+        void api.trackAnalyticsEvent("feature_usage", activePage).catch(() => undefined);
+      }
+    }, 1200);
+    return () => window.clearTimeout(timer);
+  }, [activePage, user]);
 
   useEffect(() => {
     if (!hasSavedSession) return;
@@ -134,6 +160,35 @@ export default function App() {
   }, [hasSavedSession]);
 
   useEffect(() => {
+    const handlePopState = () => {
+      if (window.location.pathname === "/get-started") setPublicRoute("get-started");
+      else if (window.location.pathname === "/") setPublicRoute("landing");
+      else setPublicRoute(getAuthToken() ? "workspace" : "get-started");
+    };
+    window.addEventListener("popstate", handlePopState);
+    return () => window.removeEventListener("popstate", handlePopState);
+  }, []);
+
+  const navigateRoute = useCallback((path: string) => {
+    const pathname = path.split("#")[0] || "/";
+    if (path.startsWith("/#")) {
+      window.history.pushState({}, "", path);
+      return;
+    }
+    if (pathname === "/") {
+      setPublicRoute("landing");
+    } else if (pathname === "/get-started") {
+      setPublicRoute(getAuthToken() ? "workspace" : "get-started");
+    } else if (pathname === "/dashboard" && getAuthToken()) {
+      setActivePage("dashboard");
+      setPublicRoute("workspace");
+    } else {
+      setPublicRoute(getAuthToken() ? "workspace" : "get-started");
+    }
+    window.history.pushState({}, "", path);
+  }, []);
+
+  useEffect(() => {
     if (!user) return;
     try {
       window.sessionStorage.setItem(PAGE_KEY, activePage);
@@ -156,12 +211,18 @@ export default function App() {
     setToasts((prev) => prev.filter((t) => t.id !== id));
   }, []);
 
+  const handleAnalyticsPreferenceChange = useCallback((preference: "accepted" | "declined" | "not_selected") => {
+    setUser((current) => current ? { ...current, analyticsConsent: preference } : current);
+  }, []);
+
   const handleLogout = () => {
     setAuthToken(null);
     clearSavedWorkspace();
     setUser(null);
     setActivePage("dashboard");
     setSelectedProductId(null);
+    setPublicRoute("landing");
+    window.history.replaceState({}, "", "/");
   };
 
   const handleOpenProduct = (productId: string) => {
@@ -178,18 +239,36 @@ export default function App() {
   }
 
   if (!user) {
+    if (publicRoute === "landing") {
+      return (
+        <Suspense fallback={<div className="session-loading" role="status" aria-label="Loading CINI FIX AI"><span className="session-loading-indicator" /></div>}>
+          <LandingPage onNavigateRoute={navigateRoute} />
+        </Suspense>
+      );
+    }
     return (
       <>
         <LoginPage
+          onBackToLanding={() => navigateRoute("/")}
           onAuthenticated={(authUser) => {
             setUser(authUser);
             saveCachedUser(authUser);
             setActivePage("dashboard");
+            setPublicRoute("workspace");
+            window.history.replaceState({}, "", "/dashboard");
             notify("success", `Welcome, ${authUser.name}`, `Signed in as ${authUser.role}`);
           }}
         />
         <ToastContainer toasts={toasts} onDismiss={dismissToast} />
       </>
+    );
+  }
+
+  if (publicRoute === "landing") {
+    return (
+      <Suspense fallback={<div className="session-loading" role="status" aria-label="Loading CINI FIX AI"><span className="session-loading-indicator" /></div>}>
+        <LandingPage onNavigateRoute={navigateRoute} isAuthenticated />
+      </Suspense>
     );
   }
 
@@ -201,6 +280,16 @@ export default function App() {
         onNavigate={setActivePage}
         onLogout={handleLogout}
       >
+        <Suspense fallback={(
+          <div className="page-loading" role="status" aria-label="Loading CINI FIX AI workspace">
+            <div className="page-loading-brand">
+              <span className="page-loading-glow" aria-hidden="true" />
+              <span className="page-loading-name">CINI FIX AI</span>
+              <span className="page-loading-caption" aria-hidden="true">Loading workspace</span>
+              <span className="page-loading-dots" aria-hidden="true"><i /><i /><i /></span>
+            </div>
+          </div>
+        )}>
         {activePage === "dashboard" && (
           <DashboardPage onNavigate={setActivePage} onNotify={notify} />
         )}
@@ -228,8 +317,13 @@ export default function App() {
           <UserManagementPage currentUser={user} onNotify={notify} />
         )}
         {activePage === "settings" && (
-          <SettingsPage currentUser={user} onNotify={notify} />
+          <SettingsPage
+            currentUser={user}
+            onNotify={notify}
+            onAnalyticsPreferenceChange={handleAnalyticsPreferenceChange}
+          />
         )}
+        </Suspense>
       </AppShell>
       <ToastContainer toasts={toasts} onDismiss={dismissToast} />
     </>

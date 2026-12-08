@@ -6,9 +6,11 @@ import type { AiStatusResponse, User } from "../types";
 export function SettingsPage({
   currentUser,
   onNotify,
+  onAnalyticsPreferenceChange,
 }: {
   currentUser: User;
   onNotify: (type: "success" | "error" | "info", title: string, message?: string) => void;
+  onAnalyticsPreferenceChange: (preference: "accepted" | "declined" | "not_selected") => void;
 }) {
   const [status, setStatus] = useState<{
     app: string;
@@ -21,6 +23,10 @@ export function SettingsPage({
   } | null>(null);
   const [loading, setLoading] = useState(true);
   const [seeding, setSeeding] = useState(false);
+  const [analyticsPreference, setAnalyticsPreference] = useState<"accepted" | "declined" | "not_selected" | null>(null);
+  const [analyticsPreferenceLoading, setAnalyticsPreferenceLoading] = useState(true);
+  const [analyticsPreferenceError, setAnalyticsPreferenceError] = useState<string | null>(null);
+  const [analyticsSaving, setAnalyticsSaving] = useState(false);
 
   const loadStatus = useCallback(async () => {
     setLoading(true);
@@ -41,6 +47,43 @@ export function SettingsPage({
   useEffect(() => {
     void loadStatus();
   }, [loadStatus]);
+
+  const loadAnalyticsPreference = useCallback(async () => {
+    setAnalyticsPreferenceLoading(true);
+    setAnalyticsPreferenceError(null);
+    try {
+      const result = await api.getAnalyticsPreference();
+      setAnalyticsPreference(result.preference);
+      onAnalyticsPreferenceChange(result.preference);
+    } catch (err) {
+      setAnalyticsPreferenceError(
+        err instanceof Error && err.name !== "TimeoutError" && err.name !== "AbortError"
+          ? err.message
+          : "The workspace did not respond in time. Check the connection and retry."
+      );
+    } finally {
+      setAnalyticsPreferenceLoading(false);
+    }
+  }, [onAnalyticsPreferenceChange]);
+
+  useEffect(() => {
+    void loadAnalyticsPreference();
+  }, [loadAnalyticsPreference]);
+
+  const saveAnalyticsPreference = async (preference: "accepted" | "declined") => {
+    setAnalyticsSaving(true);
+    try {
+      const result = await api.setAnalyticsPreference(preference);
+      setAnalyticsPreference(result.preference);
+      setAnalyticsPreferenceError(null);
+      onAnalyticsPreferenceChange(result.preference);
+      onNotify("success", "Analytics preference saved", preference === "accepted" ? "Optional first-party usage analytics is enabled." : "Optional usage analytics is disabled.");
+    } catch (err) {
+      onNotify("error", "Unable to save analytics preference", err instanceof Error ? err.message : undefined);
+    } finally {
+      setAnalyticsSaving(false);
+    }
+  };
 
   const handleSeed = async () => {
     setSeeding(true);
@@ -108,6 +151,30 @@ export function SettingsPage({
       </div>
 
       {/* Live Infrastructure Checks */}
+      <div className="bg-[#14121A] border border-[#302B38] rounded-md p-6 space-y-4">
+        <h2 className="text-base font-semibold text-white">Privacy &amp; Analytics</h2>
+        <p className="text-xs text-[#A6A2AE]">
+          Optional first-party analytics stores only allowlisted page, login, registration, navigation, and general feature events in Convex. It does not collect prompts, passwords, tokens, or inventory and financial values. No external analytics provider is configured.
+        </p>
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 rounded-md border border-[#302B38] bg-[#0A0910]/40 p-4">
+          <div>
+            <p className="text-sm font-medium text-white">Current choice</p>
+            <p className="mt-1 text-xs text-[#A6A2AE]" role={analyticsPreferenceError ? "alert" : "status"}>
+              {analyticsPreferenceLoading ? "Loading preference…" : analyticsPreferenceError ? "Could not load the saved choice. Retry, or select a preference to save it." : analyticsPreference === "accepted" ? "Consent provided · usage events may be recorded" : analyticsPreference === "declined" ? "Consent declined · usage events are not recorded" : "Not selected · usage events are not recorded"}
+            </p>
+            {!analyticsPreferenceLoading && analyticsPreferenceError && (
+              <button type="button" onClick={() => void loadAnalyticsPreference()} className="mt-2 text-xs text-[#C9B6FF] underline underline-offset-2">
+                Retry loading preference
+              </button>
+            )}
+          </div>
+          <div className="flex gap-2">
+            <button type="button" disabled={analyticsSaving || analyticsPreference === "accepted"} onClick={() => void saveAnalyticsPreference("accepted")} className="rounded-md border border-[#302B38] px-3 py-2 text-xs text-[#C9B6FF] disabled:opacity-50">{analyticsSaving ? "Saving…" : "Allow analytics"}</button>
+            <button type="button" disabled={analyticsSaving || analyticsPreference === "declined"} onClick={() => void saveAnalyticsPreference("declined")} className="rounded-md border border-[#302B38] px-3 py-2 text-xs text-white disabled:opacity-50">Decline</button>
+          </div>
+        </div>
+      </div>
+
       <div className="bg-[#14121A] border border-[#302B38] rounded-md p-6 space-y-4">
         <h2 className="text-base font-semibold text-white">
           Backend, MCP & Convex Health

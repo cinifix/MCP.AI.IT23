@@ -98,11 +98,50 @@ export const api = {
       error?: string;
     }>("/api/auth/bootstrap-status"),
 
-  registerSuperadmin: (payload: { name: string; email: string; password: string }) =>
+  registerSuperadmin: (payload: {
+    name: string;
+    email: string;
+    password: string;
+    confirmPassword: string;
+    privacyAccepted: true;
+    termsAccepted: true;
+    analyticsConsent: "accepted" | "declined" | "not_selected";
+  }) =>
     request<{ token: string; user: User }>("/api/auth/register-superadmin", {
       method: "POST",
       body: JSON.stringify(payload),
     }),
+
+  getAnalyticsPreference: () =>
+    request<{ preference: "accepted" | "declined" | "not_selected"; updatedAt: number | null }>(
+      "/api/privacy/analytics-preference",
+      { signal: AbortSignal.timeout(10_000) }
+    ),
+
+  setAnalyticsPreference: (preference: "accepted" | "declined") =>
+    request<{ preference: "accepted" | "declined"; updatedAt: number }>(
+      "/api/privacy/analytics-preference",
+      { method: "PATCH", body: JSON.stringify({ preference }) }
+    ),
+
+  recordAnalyticsEvent: (payload: {
+    eventName: "page_view" | "registration_success" | "login_success" | "navigation" | "feature_usage";
+    route: string;
+    eventKey: string;
+  }) => request<{ recorded: boolean; reason?: string }>("/api/analytics/events", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  }),
+
+  trackAnalyticsEvent: (
+    eventName: "page_view" | "registration_success" | "login_success" | "navigation" | "feature_usage",
+    route: string
+  ) => {
+    const eventKey = typeof crypto !== "undefined" && "randomUUID" in crypto
+      ? crypto.randomUUID()
+      : `${Date.now()}_${Math.random().toString(36).slice(2)}_${Math.random().toString(36).slice(2)}`;
+    return api.recordAnalyticsEvent({ eventName, route, eventKey });
+  },
 
   login: (payload: { email: string; password: string }) =>
     request<{ token: string; user: User }>("/api/auth/login", {
@@ -359,7 +398,11 @@ export const api = {
     name: string;
     email: string;
     password: string;
+    confirmPassword: string;
     role: "SUPERADMIN" | "ADMIN";
+    privacyAccepted: true;
+    termsAccepted: true;
+    analyticsConsent: "accepted" | "declined" | "not_selected";
   }) =>
     request<{ user: User }>("/api/users", {
       method: "POST",

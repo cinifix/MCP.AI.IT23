@@ -407,6 +407,7 @@ export function InventoryPage({
             <Search className="w-4 h-4 text-[#77717F] absolute left-3 top-1/2 -translate-y-1/2" />
             <input
               type="text"
+              aria-label="Search inventory by product name or SKU"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               placeholder="Search name or SKU..."
@@ -545,6 +546,7 @@ export function InventoryPage({
                               setAdjReason("Supplier restock");
                             }}
                             title="Adjust stock"
+                            aria-label={`Adjust stock for ${p.name}`}
                             className="p-1.5 text-[#C9B6FF] hover:bg-[#191720] rounded"
                           >
                             <SlidersHorizontal className="w-3.5 h-3.5" />
@@ -553,6 +555,7 @@ export function InventoryPage({
                             type="button"
                             onClick={() => openEditModal(p)}
                             title="Edit product"
+                            aria-label={`Edit ${p.name}`}
                             className="p-1.5 text-[#A6A2AE] hover:text-white hover:bg-[#191720] rounded"
                           >
                             <Edit3 className="w-3.5 h-3.5" />
@@ -561,6 +564,7 @@ export function InventoryPage({
                             type="button"
                             onClick={() => setArchivingProduct(p)}
                             title="Archive product"
+                            aria-label={`Archive ${p.name}`}
                             className="p-1.5 text-[#77717F] hover:text-[#FF5B5B] hover:bg-[#191720] rounded"
                           >
                             <Archive className="w-3.5 h-3.5" />

@@ -3,6 +3,10 @@
 Transport: **Streamable HTTP** (`@modelcontextprotocol/sdk/server/streamableHttp.js`)  
 Endpoint: `/mcp` (`POST`, `GET`, `DELETE` with `mcp-session-id` session header)
 
+## AI Assistant Scope
+
+The AI Assistant is restricted to answers supported by these tools: inventory and stock, low-stock products, expiring products, sales summaries, business overview metrics, and confirmation-gated inventory stock adjustments. For each request, the server only exposes the relevant tool declarations to Gemini. Out-of-scope questions and actions that have no corresponding tool (such as creating sales, expenses, or investment records) receive a fixed scope response without a model-generated answer.
+
 ---
 
 ## Tool 1: `get_inventory`

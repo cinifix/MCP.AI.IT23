@@ -4,6 +4,8 @@ import { api } from "../services/api";
 import type { User } from "../types";
 import { formatDateTime } from "../utils/format";
 import { Modal } from "../components/ui/Modal";
+import { RegistrationAgreements, type AnalyticsConsent } from "../components/ui/RegistrationAgreements";
+import { isStrongPassword, PasswordField } from "../components/ui/PasswordField";
 
 export function UserManagementPage({
   currentUser,
@@ -19,8 +21,12 @@ export function UserManagementPage({
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [confirmPassword, setConfirmPassword] = useState("");
   const [role, setRole] = useState<"ADMIN" | "SUPERADMIN">("ADMIN");
   const [saving, setSaving] = useState(false);
+  const [privacyAccepted, setPrivacyAccepted] = useState(false);
+  const [termsAccepted, setTermsAccepted] = useState(false);
+  const [analyticsConsent, setAnalyticsConsent] = useState<AnalyticsConsent>("not_selected");
 
   const loadUsers = useCallback(async () => {
     if (currentUser.role !== "SUPERADMIN") {
@@ -64,15 +70,29 @@ export function UserManagementPage({
 
   const handleCreateUser = async (e: FormEvent) => {
     e.preventDefault();
+    if (!isStrongPassword(password) || password !== confirmPassword) return;
     setSaving(true);
     try {
-      await api.createUser({ name, email, password, role });
+      await api.createUser({
+        name,
+        email,
+        password,
+        confirmPassword,
+        role,
+        privacyAccepted: true,
+        termsAccepted: true,
+        analyticsConsent,
+      });
       onNotify("success", "Account created", `${email} assigned role ${role}.`);
       setModalOpen(false);
       setName("");
       setEmail("");
       setPassword("");
+      setConfirmPassword("");
       setRole("ADMIN");
+      setPrivacyAccepted(false);
+      setTermsAccepted(false);
+      setAnalyticsConsent("not_selected");
       await loadUsers();
     } catch (err) {
       onNotify("error", "Creation failed", err instanceof Error ? err.message : undefined);
@@ -226,22 +246,16 @@ export function UserManagementPage({
             />
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <div>
-              <label className="block text-xs font-medium text-[#A6A2AE] mb-1">
-                Password
-              </label>
-              <input
-                type="password"
-                required
-                minLength={8}
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                placeholder="Min 8 characters"
-                className="w-full px-3 py-2 bg-[#0A0910] border border-[#302B38] rounded-md text-xs text-white focus:outline-none focus:border-[#C9B6FF]"
-              />
-            </div>
-
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 items-start">
+            <PasswordField
+              id="new-admin-password"
+              label="Password"
+              value={password}
+              onChange={setPassword}
+              autoComplete="new-password"
+              placeholder="Create a secure password"
+              showStrength
+            />
             <div>
               <label className="block text-xs font-medium text-[#A6A2AE] mb-1">Role</label>
               <select
@@ -255,6 +269,25 @@ export function UserManagementPage({
             </div>
           </div>
 
+          <PasswordField
+            id="new-admin-confirm-password"
+            label="Confirm password"
+            value={confirmPassword}
+            onChange={setConfirmPassword}
+            autoComplete="new-password"
+            placeholder="Re-enter the password"
+            confirmationMatches={confirmPassword.length > 0 && password === confirmPassword}
+          />
+
+          <RegistrationAgreements
+            privacyAccepted={privacyAccepted}
+            termsAccepted={termsAccepted}
+            analyticsConsent={analyticsConsent}
+            onPrivacyChange={setPrivacyAccepted}
+            onTermsChange={setTermsAccepted}
+            onAnalyticsChange={setAnalyticsConsent}
+          />
+
           <div className="flex justify-end gap-3 pt-4 border-t border-[#302B38]">
             <button
               type="button"
@@ -265,7 +298,7 @@ export function UserManagementPage({
             </button>
             <button
               type="submit"
-              disabled={saving}
+              disabled={saving || !privacyAccepted || !termsAccepted || !isStrongPassword(password) || password !== confirmPassword}
               className="px-4 py-2 rounded-md bg-[#FF5B1F] hover:bg-[#e84f17] text-xs font-medium text-white"
             >
               {saving ? "Creating..." : "Create Account"}

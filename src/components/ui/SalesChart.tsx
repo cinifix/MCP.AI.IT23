@@ -56,6 +56,7 @@ export function SalesChart({ data }: { data: ChartPoint[] }) {
         className="w-full h-56 overflow-visible"
         role="img"
         aria-label="14-day sales performance chart"
+        aria-describedby="sales-chart-data"
       >
         <defs>
           <linearGradient id="lilacSalesFill" x1="0" y1="0" x2="0" y2="1">
@@ -79,7 +80,7 @@ export function SalesChart({ data }: { data: ChartPoint[] }) {
               x={padLeft - 8}
               y={t.y + 4}
               textAnchor="end"
-              fill="#77717F"
+              fill="#8F8B98"
               fontSize="10"
               fontFamily="JetBrains Mono, monospace"
             >
@@ -108,7 +109,7 @@ export function SalesChart({ data }: { data: ChartPoint[] }) {
                   x={p.x}
                   y={height - 6}
                   textAnchor="middle"
-                  fill="#77717F"
+                  fill="#8F8B98"
                   fontSize="10"
                   fontFamily="JetBrains Mono, monospace"
                 >
@@ -159,6 +160,21 @@ export function SalesChart({ data }: { data: ChartPoint[] }) {
           </p>
         </div>
       )}
+      <table id="sales-chart-data" className="sr-only">
+        <caption>Daily sales and transaction counts for the last 14 days</caption>
+        <thead>
+          <tr><th scope="col">Date</th><th scope="col">Sales</th><th scope="col">Transactions</th></tr>
+        </thead>
+        <tbody>
+          {data.map((point) => (
+            <tr key={point.date}>
+              <th scope="row">{point.date}</th>
+              <td>{formatPHP(point.sales)}</td>
+              <td>{point.transactions}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
     </div>
   );
 }

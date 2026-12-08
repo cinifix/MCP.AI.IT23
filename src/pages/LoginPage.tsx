@@ -1,7 +1,9 @@
 import { useEffect, useState, type FormEvent } from "react";
-import { ArrowRight, Boxes, RefreshCw } from "lucide-react";
+import { ArrowLeft, ArrowRight, Boxes, RefreshCw } from "lucide-react";
 import { ApiError, api, setAuthToken } from "../services/api";
 import type { User } from "../types";
+import { RegistrationAgreements, type AnalyticsConsent } from "../components/ui/RegistrationAgreements";
+import { isStrongPassword, PasswordField } from "../components/ui/PasswordField";
 
 function getFriendlyConnectionError(error: unknown): string {
   const message = error instanceof Error ? error.message.toLowerCase() : String(error).toLowerCase();
@@ -29,13 +31,19 @@ function getFriendlyConnectionError(error: unknown): string {
     return error.message;
   }
   if (error instanceof ApiError && error.status === 400) {
-    return "Please check the email address and password, then try again.";
+    return error.message || "Please check the submitted information, then try again.";
   }
 
   return "Database Disconnected. The workspace could not complete this request. Try again shortly.";
 }
 
-export function LoginPage({ onAuthenticated }: { onAuthenticated: (user: User) => void }) {
+export function LoginPage({
+  onAuthenticated,
+  onBackToLanding,
+}: {
+  onAuthenticated: (user: User) => void;
+  onBackToLanding?: () => void;
+}) {
   const [checking, setChecking] = useState(true);
   const [convexConfigured, setConvexConfigured] = useState(false);
   const [hasUsers, setHasUsers] = useState(true);
@@ -43,8 +51,12 @@ export function LoginPage({ onAuthenticated }: { onAuthenticated: (user: User) =
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [confirmPassword, setConfirmPassword] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
+  const [privacyAccepted, setPrivacyAccepted] = useState(false);
+  const [termsAccepted, setTermsAccepted] = useState(false);
+  const [analyticsConsent, setAnalyticsConsent] = useState<AnalyticsConsent>("not_selected");
 
   const checkBootstrap = async () => {
     setChecking(true);
@@ -68,16 +80,42 @@ export function LoginPage({ onAuthenticated }: { onAuthenticated: (user: User) =
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
     setFormError(null);
+    if (!hasUsers && !isStrongPassword(password)) {
+      setFormError("Use at least 12 characters with uppercase and lowercase letters, a number, and a special character.");
+      return;
+    }
+    if (!hasUsers && password !== confirmPassword) {
+      setFormError("The passwords do not match.");
+      return;
+    }
     setSubmitting(true);
     try {
       if (!hasUsers) {
-        const res = await api.registerSuperadmin({ name, email, password });
+        const res = await api.registerSuperadmin({
+          name,
+          email,
+          password,
+          confirmPassword,
+          privacyAccepted: true,
+          termsAccepted: true,
+          analyticsConsent,
+        });
         setAuthToken(res.token);
         onAuthenticated(res.user);
+        if (analyticsConsent === "accepted") {
+          window.setTimeout(() => {
+            void api.trackAnalyticsEvent("registration_success", "get-started").catch(() => undefined);
+          }, 1200);
+        }
       } else {
         const res = await api.login({ email, password });
         setAuthToken(res.token);
         onAuthenticated(res.user);
+        if (res.user.analyticsConsent === "accepted") {
+          window.setTimeout(() => {
+            void api.trackAnalyticsEvent("login_success", "get-started").catch(() => undefined);
+          }, 1200);
+        }
       }
     } catch (err) {
       setFormError(getFriendlyConnectionError(err));
@@ -94,6 +132,12 @@ export function LoginPage({ onAuthenticated }: { onAuthenticated: (user: User) =
             <Boxes size={20} strokeWidth={1.8} />
           </div>
           <span className="login-brand-name">CINI FIX AI</span>
+          {onBackToLanding && (
+            <button type="button" onClick={onBackToLanding} className="login-back-link">
+              <ArrowLeft aria-hidden="true" size={14} />
+              Home
+            </button>
+          )}
         </header>
       {checking ? (
         <section aria-label="Checking workspace" className="login-card login-skeleton" role="status">
@@ -156,24 +200,42 @@ export function LoginPage({ onAuthenticated }: { onAuthenticated: (user: User) =
               />
             </div>
 
-            <div className="login-field">
-              <label className="login-label" htmlFor="login-password">Password</label>
-              <input
-                autoComplete={hasUsers ? "current-password" : "new-password"}
-                className="login-input"
-                id="login-password"
-                minLength={hasUsers ? 1 : 8}
-                onChange={(e) => setPassword(e.target.value)}
-                placeholder={hasUsers ? "Enter password" : "Minimum 8 characters"}
-                required
-                type="password"
-                value={password}
+            <PasswordField
+              id="login-password"
+              label="Password"
+              value={password}
+              onChange={setPassword}
+              autoComplete={hasUsers ? "current-password" : "new-password"}
+              placeholder={hasUsers ? "Enter password" : "Create a secure password"}
+              showStrength={!hasUsers}
+            />
+
+            {!hasUsers && (
+              <PasswordField
+                id="login-confirm-password"
+                label="Confirm password"
+                value={confirmPassword}
+                onChange={setConfirmPassword}
+                autoComplete="new-password"
+                placeholder="Re-enter your password"
+                confirmationMatches={confirmPassword.length > 0 && password === confirmPassword}
               />
-            </div>
+            )}
+
+            {!hasUsers && (
+              <RegistrationAgreements
+                privacyAccepted={privacyAccepted}
+                termsAccepted={termsAccepted}
+                analyticsConsent={analyticsConsent}
+                onPrivacyChange={setPrivacyAccepted}
+                onTermsChange={setTermsAccepted}
+                onAnalyticsChange={setAnalyticsConsent}
+              />
+            )}
 
             {formError && <div className="login-error" role="alert">{formError}</div>}
 
-            <button className="login-submit" disabled={submitting} type="submit">
+            <button className="login-submit" disabled={submitting || (!hasUsers && (!privacyAccepted || !termsAccepted || !isStrongPassword(password) || password !== confirmPassword))} type="submit">
               <span>{submitting ? "Authenticating..." : hasUsers ? "Sign In" : "Create account"}</span>
               {!submitting && <ArrowRight aria-hidden="true" size={18} />}
             </button>

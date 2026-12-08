@@ -23,7 +23,14 @@ export default defineConfig(() => {
           const srcAssets = path.resolve(import.meta.dirname, 'src/assets');
           const distAssets = path.resolve(distDir, 'src/assets');
           if (fs.existsSync(distDir) && fs.existsSync(srcAssets)) {
-            fs.cpSync(srcAssets, distAssets, {recursive: true, force: true});
+            const legacyFavicon = path.resolve(srcAssets, 'Isometric White Block Emblem.png');
+            fs.cpSync(srcAssets, distAssets, {
+              recursive: true,
+              force: true,
+              // The optimized public favicon replaces this source-only 779 KB image.
+              // Keep copying other generated assets used by root-relative URLs.
+              filter: (source) => path.resolve(source) !== legacyFavicon,
+            });
           }
         },
       },

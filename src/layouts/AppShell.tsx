@@ -19,6 +19,7 @@ import {
   X,
 } from "lucide-react";
 import type { AppPage, User } from "../types";
+import { QuickAiChat } from "../components/ui/QuickAiChat";
 
 interface NavItem {
   id: AppPage;
@@ -82,6 +83,7 @@ export function AppShell({
 }) {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [sidebarOpen, setSidebarOpen] = useState(true);
+  const [quickAiOpen, setQuickAiOpen] = useState(false);
 
   const visibleItems = NAV_ITEMS.filter(
     (item) => !item.superadminOnly || user.role === "SUPERADMIN"
@@ -241,6 +243,32 @@ export function AppShell({
 
         <main className="flex-1 p-4 sm:p-8 max-w-[1400px] w-full mx-auto">{children}</main>
       </div>
+
+      {activePage !== "ai-assistant" && (
+        <div className="group fixed bottom-5 right-5 z-40 sm:bottom-7 sm:right-7">
+          <span className="pointer-events-none absolute right-[calc(100%+0.75rem)] top-1/2 hidden -translate-y-1/2 whitespace-nowrap rounded-md border border-[#494253] bg-[#191720] px-3 py-2 text-xs font-medium text-white shadow-lg group-hover:block group-focus-within:block sm:block sm:opacity-0 sm:transition-opacity sm:group-hover:opacity-100 sm:group-focus-within:opacity-100">
+            Ask CINI FIX AI
+          </span>
+          <button
+            type="button"
+            onClick={() => setQuickAiOpen(true)}
+            aria-label="Ask CINI FIX AI"
+            title="Ask CINI FIX AI"
+            className="grid h-14 w-14 place-items-center rounded-full border border-[#E5D9FF] bg-[#C9B6FF] text-[#0A0910] shadow-[0_8px_32px_rgba(201,182,255,0.28)] transition-transform hover:scale-105 hover:bg-[#D8CAFF] active:scale-95 sm:h-16 sm:w-16"
+          >
+            <Bot className="h-6 w-6 sm:h-7 sm:w-7" aria-hidden="true" />
+          </button>
+        </div>
+      )}
+      <QuickAiChat
+        open={quickAiOpen}
+        userId={user._id}
+        onClose={() => setQuickAiOpen(false)}
+        onOpenAssistant={() => {
+          setQuickAiOpen(false);
+          onNavigate("ai-assistant");
+        }}
+      />
     </div>
   );
 }

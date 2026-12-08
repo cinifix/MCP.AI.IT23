@@ -8,6 +8,12 @@ export default defineSchema({
     passwordHash: v.string(),
     role: v.union(v.literal("SUPERADMIN"), v.literal("ADMIN")),
     status: v.union(v.literal("active"), v.literal("disabled")),
+    privacyPolicyVersion: v.optional(v.string()),
+    privacyAcknowledgedAt: v.optional(v.number()),
+    termsVersion: v.optional(v.string()),
+    termsAcceptedAt: v.optional(v.number()),
+    analyticsConsent: v.optional(v.union(v.literal("accepted"), v.literal("declined"), v.literal("not_selected"))),
+    analyticsConsentAt: v.optional(v.number()),
     createdAt: v.number(),
     updatedAt: v.number(),
   }).index("by_email", ["email"]),
@@ -139,6 +145,24 @@ export default defineSchema({
     details: v.optional(v.string()),
     createdAt: v.number(),
   }).index("by_createdAt", ["createdAt"]),
+
+  analyticsEvents: defineTable({
+    subjectKey: v.string(),
+    eventName: v.union(
+      v.literal("page_view"),
+      v.literal("registration_success"),
+      v.literal("login_success"),
+      v.literal("navigation"),
+      v.literal("feature_usage")
+    ),
+    route: v.string(),
+    deviceCategory: v.union(v.literal("mobile"), v.literal("tablet"), v.literal("desktop")),
+    browserCategory: v.union(v.literal("chromium"), v.literal("firefox"), v.literal("safari"), v.literal("other")),
+    eventKey: v.string(),
+    createdAt: v.number(),
+  })
+    .index("by_subjectKey_createdAt", ["subjectKey", "createdAt"])
+    .index("by_eventKey", ["eventKey"]),
 
   archivedRecords: defineTable({
     originalCollection: v.string(),

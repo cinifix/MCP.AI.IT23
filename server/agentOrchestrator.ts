@@ -101,7 +101,57 @@ Strict operational rules:
    - Then call create_inventory_adjustment with the exact productId, adjustmentType ("add", "subtract", or "set"), integer quantity, and a concise reason.
    - Note that the system automatically pauses create_inventory_adjustment to ask the user for explicit confirmation before mutating the database.
 4. Keep normal replies brief: answer in 1-3 short sentences or up to 5 bullets. For data fetches, show only the fields the user asked for and the most relevant figures. Give longer detail only when the user explicitly asks for it.
-5. If an MCP tool returns an error (such as disconnected MCP server or missing CONVEX_URL), report the exact operational cause honestly and never claim an action succeeded.`;
+5. Only answer questions covered by the enabled tools: live inventory/product stock, low-stock products, expiring products, sales summaries, business overview metrics, or a confirmed inventory stock adjustment. Do not answer general knowledge, coding, personal, creative, or other unrelated questions.
+6. Use only tool results for factual answers. Do not add outside facts, assumptions, or recommendations that are not supported by tool output.
+7. If the request is outside the tools' coverage, respond only with the fixed scope message supplied by the application. If no tool call was made, do not produce a substantive answer.
+8. If an MCP tool returns an error (such as disconnected MCP server or missing CONVEX_URL), report the exact operational cause honestly and never claim an action succeeded.`;
+
+const TOOL_SCOPE_REPLY =
+  "I can only help with CINI FIX AI store data using the available tools: inventory and stock, low-stock or expiring products, sales summaries, business overview, and inventory stock adjustments. Please ask about one of these.";
+
+const INVENTORY_TERMS = /\b(inventory|inventories|product|products|item|items|sku|stock|quantity|quantities|unit|units|bottles?|cans?|packs?|boxes|pcs|restock|imbentaryo|produkto|paninda|stock level)\b/i;
+const SALES_TERMS = /\b(sales?|revenue|transactions?|sold|items sold|halin|baligya)\b/i;
+const OVERVIEW_TERMS = /\b(expenses?|investments?|capital|profit|loss|net operating|balance|financial|finance|performance|business overview|gasto|puhunan)\b/i;
+const LOW_STOCK_TERMS = /\b(low stock|below minimum|restock|reorder|kulang stock|kuwang stock)\b/i;
+const EXPIRATION_TERMS = /\b(expir(?:e|es|ed|ing|ation)|expiry|expired|ma-expire|hapit ma-expire)\b/i;
+const STOCK_CHANGE_TERMS = /\b(add|subtract|set|adjust|increase|decrease|restock|dugang|kuhaan|dugangan|i-adjust)\b/i;
+const UNSUPPORTED_TOPIC_TERMS = /\b(stock market|stock exchange|share market|cryptocurrency|crypto trading|investment advice|weather|politics|recipe|homework|joke|poem|story|write code|programming|translate)\b/i;
+const FINANCIAL_MUTATION_TERMS = /\b(add|record|create|edit|update|delete|archive|restore)\b/i;
+const UNSUPPORTED_RECORD_ACTION = /\b(add|record|create|register)\s+(a\s+)?(product|sale|expense|investment|transaction)\b/i;
+
+function getRelevantToolNames(message: string): Set<string> {
+  const names = new Set<string>();
+  if (UNSUPPORTED_TOPIC_TERMS.test(message)) return names;
+  if (UNSUPPORTED_RECORD_ACTION.test(message)) return names;
+  if (
+    FINANCIAL_MUTATION_TERMS.test(message) &&
+    (OVERVIEW_TERMS.test(message) || SALES_TERMS.test(message)) &&
+    !INVENTORY_TERMS.test(message)
+  ) {
+    return names;
+  }
+  if (
+    /\b(what is|define|definition of|meaning of)\b/i.test(message) &&
+    !/\b(my|our|current|total|today|weekly|monthly|store|business)\b/i.test(message)
+  ) {
+    return names;
+  }
+
+  const inventoryQuestion = INVENTORY_TERMS.test(message) || EXPIRATION_TERMS.test(message);
+
+  if (inventoryQuestion) names.add("get_inventory");
+  if (LOW_STOCK_TERMS.test(message)) names.add("get_low_stock_products");
+  if (EXPIRATION_TERMS.test(message)) names.add("get_expiring_products");
+  if (SALES_TERMS.test(message)) names.add("get_sales_summary");
+  if (OVERVIEW_TERMS.test(message)) names.add("get_business_overview");
+
+  if (INVENTORY_TERMS.test(message) && STOCK_CHANGE_TERMS.test(message)) {
+    names.add("get_inventory");
+    names.add("create_inventory_adjustment");
+  }
+
+  return names;
+}
 
 export async function runAgentChat(
   messages: AgentChatMessage[],
@@ -117,7 +167,28 @@ export async function runAgentChat(
     };
   }
 
-  const declarations = convertMcpToolsToGeminiDeclarations(discovery.tools);
+  const latestUserMessage = [...messages].reverse().find((message) => message.role === "user")?.content ?? "";
+  const relevantToolNames = getRelevantToolNames(latestUserMessage);
+  if (relevantToolNames.size === 0) {
+    return {
+      reply: TOOL_SCOPE_REPLY,
+      trace: [],
+      mcpConnected: true,
+      discoveredToolsCount: discovery.tools.length,
+    };
+  }
+
+  const availableTools = discovery.tools.filter((tool) => relevantToolNames.has(tool.name));
+  if (availableTools.length === 0) {
+    return {
+      reply: TOOL_SCOPE_REPLY,
+      trace: [],
+      mcpConnected: true,
+      discoveredToolsCount: discovery.tools.length,
+    };
+  }
+
+  const declarations = convertMcpToolsToGeminiDeclarations(availableTools);
   const ai = createGeminiClient();
 
   const contents: Content[] = messages.map((m) => ({
@@ -144,9 +215,9 @@ export async function runAgentChat(
 
     if (!functionCalls || functionCalls.length === 0) {
       return {
-        reply:
-          (response.text || "").trim() ||
-          "I checked your store records, but no further details were returned.",
+        reply: trace.length > 0
+          ? (response.text || "").trim() || "I checked the requested store records, but no further details were returned."
+          : TOOL_SCOPE_REPLY,
         trace,
         mcpConnected: true,
         discoveredToolsCount: discovery.tools.length,
@@ -164,6 +235,15 @@ export async function runAgentChat(
     for (const call of functionCalls) {
       const toolName = call.name ?? "";
       const args = (call.args ?? {}) as Record<string, unknown>;
+
+      if (!relevantToolNames.has(toolName)) {
+        return {
+          reply: TOOL_SCOPE_REPLY,
+          trace,
+          mcpConnected: true,
+          discoveredToolsCount: discovery.tools.length,
+        };
+      }
 
       // Gate sensitive stock mutations behind explicit UI confirmation
       if (toolName === "create_inventory_adjustment") {

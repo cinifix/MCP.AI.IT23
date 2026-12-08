@@ -6,6 +6,7 @@ export interface User {
   email: string;
   role: UserRole;
   status: "active" | "disabled";
+  analyticsConsent?: "accepted" | "declined" | "not_selected";
   createdAt?: number;
   updatedAt?: number;
 }

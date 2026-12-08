@@ -1,6 +1,6 @@
 import "dotenv/config";
 import express, { type Request } from "express";
-import { createHash } from "node:crypto";
+import { createHash, createHmac } from "node:crypto";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -18,6 +18,7 @@ import {
   requireSuperadmin,
   signSessionToken,
   verifyPassword,
+  strongPasswordSchema,
   type AuthUser,
 } from "./server/auth.js";
 import { discoverMcpTools, resolveMcpServerUrl } from "./server/mcpClient.js";
@@ -30,6 +31,8 @@ import {
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PORT = Number(process.env.PORT || 3000);
+const PRIVACY_POLICY_VERSION = "1.0";
+const TERMS_VERSION = "1.0";
 
 const app = express();
 app.use(express.json({ limit: "2mb" }));
@@ -85,6 +88,10 @@ async function fetchConvexUserCount(): Promise<number> {
 }
 
 function handleRouteError(res: express.Response, err: unknown, fallbackStatus = 400): void {
+  if (err instanceof z.ZodError) {
+    res.status(400).json({ error: err.issues[0]?.message || "Please check the submitted information." });
+    return;
+  }
   const message = formatConvexError(err);
   if (message.includes("CONVEX_URL is not configured")) {
     res.status(503).json({ error: message, code: "CONVEX_NOT_CONFIGURED" });
@@ -151,7 +158,14 @@ app.get("/api/auth/bootstrap-status", async (_req, res) => {
 const registerSuperadminSchema = z.object({
   name: z.string().trim().min(2).max(80),
   email: z.string().trim().email(),
-  password: z.string().min(8).max(128),
+  password: strongPasswordSchema,
+  confirmPassword: z.string().max(128),
+  privacyAccepted: z.literal(true),
+  termsAccepted: z.literal(true),
+  analyticsConsent: z.enum(["accepted", "declined", "not_selected"]),
+}).refine((body) => body.password === body.confirmPassword, {
+  message: "Passwords do not match.",
+  path: ["confirmPassword"],
 });
 
 app.post("/api/auth/register-superadmin", async (req, res) => {
@@ -163,6 +177,11 @@ app.post("/api/auth/register-superadmin", async (req, res) => {
       name: body.name,
       email: body.email,
       passwordHash,
+      privacyPolicyVersion: PRIVACY_POLICY_VERSION,
+      privacyAccepted: body.privacyAccepted,
+      termsVersion: TERMS_VERSION,
+      termsAccepted: body.termsAccepted,
+      analyticsConsent: body.analyticsConsent,
     })) as AuthUser;
 
     await convex.mutation(convexRefs.devices.registerLogin, {
@@ -171,6 +190,76 @@ app.post("/api/auth/register-superadmin", async (req, res) => {
     });
     const token = signSessionToken(user);
     res.status(201).json({ token, user });
+  } catch (err) {
+    handleRouteError(res, err, 400);
+  }
+});
+
+app.get("/api/privacy/analytics-preference", requireAuth, async (req, res) => {
+  try {
+    const convex = createConvexClient();
+    const preference = await convex.query(convexRefs.users.getAnalyticsConsent, {
+      userId: req.authUser!._id,
+    });
+    res.json(preference);
+  } catch (err) {
+    handleRouteError(res, err, 500);
+  }
+});
+
+app.patch("/api/privacy/analytics-preference", requireAuth, async (req, res) => {
+  try {
+    const body = z.object({ preference: z.enum(["accepted", "declined"]) }).parse(req.body);
+    const convex = createConvexClient();
+    const result = await convex.mutation(convexRefs.users.setAnalyticsConsent, {
+      userId: req.authUser!._id,
+      preference: body.preference,
+    });
+    res.json(result);
+  } catch (err) {
+    handleRouteError(res, err, 400);
+  }
+});
+
+const analyticsRoutes = [
+  "dashboard", "inventory", "product-details", "sales", "expenses", "investments",
+  "audit", "ai-assistant", "activity-logs", "devices", "archive", "user-management", "settings",
+  "get-started",
+] as const;
+const analyticsEventNames = ["page_view", "registration_success", "login_success", "navigation", "feature_usage"] as const;
+
+app.post("/api/analytics/events", requireAuth, async (req, res) => {
+  try {
+    const body = z.object({
+      eventName: z.enum(analyticsEventNames),
+      route: z.enum(analyticsRoutes),
+      eventKey: z.string().min(16).max(100).regex(/^[a-zA-Z0-9_-]+$/),
+    }).parse(req.body);
+    const userAgent = req.get("user-agent") || "";
+    const deviceCategory = /iPad|Tablet/i.test(userAgent)
+      ? "tablet"
+      : /Mobile|Android|iPhone/i.test(userAgent)
+        ? "mobile"
+        : "desktop";
+    const browserCategory = /Firefox\//i.test(userAgent)
+      ? "firefox"
+      : /Safari\//i.test(userAgent) && !/Chrome\//i.test(userAgent)
+        ? "safari"
+        : /Chrome\//i.test(userAgent) || /Edg\//i.test(userAgent)
+          ? "chromium"
+          : "other";
+    const convex = createConvexClient();
+    const subjectKey = createHmac("sha256", (process.env.CINI_FIX_SERVER_SECRET || "").trim())
+      .update(req.authUser!._id)
+      .digest("hex");
+    const result = await convex.mutation(convexRefs.analytics.recordEvent, {
+      userId: req.authUser!._id,
+      subjectKey,
+      ...body,
+      deviceCategory,
+      browserCategory,
+    });
+    res.json(result);
   } catch (err) {
     handleRouteError(res, err, 400);
   }
@@ -186,23 +275,26 @@ app.post("/api/auth/login", async (req, res) => {
     const body = loginSchema.parse(req.body);
     const convex = createConvexClient();
     const normalizedEmail = body.email.trim().toLowerCase();
-    const ipAddress = getClientDevice(req).ipAddress;
+    const device = getClientDevice(req);
+    const ipAddress = device.ipAddress;
     const clientKey = createHash("sha256").update(ipAddress).digest("hex");
-    const lock = (await convex.query(convexRefs.users.checkLoginLock, {
+    const loginContext = (await convex.query(convexRefs.users.getLoginContext, {
+      email: normalizedEmail,
       clientKey,
-    })) as { lockedUntil: number | null };
+    })) as {
+      user: (AuthUser & { passwordHash: string }) | null;
+      lockedUntil: number | null;
+    };
 
-    if (lock.lockedUntil && lock.lockedUntil > Date.now()) {
-      const remainingMinutes = Math.max(1, Math.ceil((lock.lockedUntil - Date.now()) / 60_000));
+    if (loginContext.lockedUntil && loginContext.lockedUntil > Date.now()) {
+      const remainingMinutes = Math.max(1, Math.ceil((loginContext.lockedUntil - Date.now()) / 60_000));
       res.status(429).json({
         error: `Sign-in is locked for this device. Try again in ${remainingMinutes} minute${remainingMinutes === 1 ? "" : "s"}.`,
       });
       return;
     }
 
-    const userRecord = (await convex.query(convexRefs.users.getByEmail, {
-      email: normalizedEmail,
-    })) as (AuthUser & { passwordHash: string }) | null;
+    const userRecord = loginContext.user;
 
     const validPassword = userRecord
       ? await verifyPassword(body.password, userRecord.passwordHash)
@@ -232,12 +324,22 @@ app.post("/api/auth/login", async (req, res) => {
       email: userRecord.email,
       role: userRecord.role,
       status: userRecord.status,
+      analyticsConsent: userRecord.analyticsConsent ?? "not_selected",
     };
-    await convex.mutation(convexRefs.devices.registerLogin, {
-      userId: String(safeUser._id),
-      ...getClientDevice(req),
-    });
-    await convex.mutation(convexRefs.users.clearLoginFailures, { clientKey });
+    const completed = (await convex.mutation(convexRefs.users.completeLogin, {
+      userId: safeUser._id,
+      clientKey,
+      ...device,
+    })) as { ok: boolean; lockedUntil: number | null };
+    if (!completed.ok) {
+      if (completed.lockedUntil && completed.lockedUntil > Date.now()) {
+        const remainingMinutes = Math.max(1, Math.ceil((completed.lockedUntil - Date.now()) / 60_000));
+        res.status(429).json({ error: `Sign-in is locked for this device. Try again in ${remainingMinutes} minute${remainingMinutes === 1 ? "" : "s"}.` });
+      } else {
+        res.status(401).json({ error: "Invalid email or password." });
+      }
+      return;
+    }
     const token = signSessionToken(safeUser);
     res.json({ token, user: safeUser });
   } catch (err) {
@@ -720,8 +822,15 @@ app.get("/api/users", requireAuth, requireSuperadmin, async (_req, res) => {
 const createUserSchema = z.object({
   name: z.string().trim().min(2).max(80),
   email: z.string().trim().email(),
-  password: z.string().min(8).max(128),
+  password: strongPasswordSchema,
+  confirmPassword: z.string().max(128),
   role: z.enum(["SUPERADMIN", "ADMIN"]),
+  privacyAccepted: z.literal(true),
+  termsAccepted: z.literal(true),
+  analyticsConsent: z.enum(["accepted", "declined", "not_selected"]),
+}).refine((body) => body.password === body.confirmPassword, {
+  message: "Passwords do not match.",
+  path: ["confirmPassword"],
 });
 
 app.post("/api/users", requireAuth, requireSuperadmin, async (req, res) => {
@@ -735,6 +844,11 @@ app.post("/api/users", requireAuth, requireSuperadmin, async (req, res) => {
       email: body.email,
       passwordHash,
       role: body.role,
+      privacyPolicyVersion: PRIVACY_POLICY_VERSION,
+      privacyAccepted: body.privacyAccepted,
+      termsVersion: TERMS_VERSION,
+      termsAccepted: body.termsAccepted,
+      analyticsConsent: body.analyticsConsent,
       actorUserId: String(actor._id),
       actorName: actor.name,
       actorRole: actor.role,

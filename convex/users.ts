@@ -23,6 +23,67 @@ export const getByEmail = query({
   },
 });
 
+export const getLoginContext = query({
+  args: { ...serverSecretArg, email: v.string(), clientKey: v.string() },
+  handler: async (ctx, args) => {
+    assertServerSecret(args.serverSecret);
+    const normalizedEmail = args.email.trim().toLowerCase();
+    const [user, throttle] = await Promise.all([
+      ctx.db.query("users").withIndex("by_email", (q) => q.eq("email", normalizedEmail)).first(),
+      ctx.db.query("loginThrottles").withIndex("by_key", (q) => q.eq("keyHash", `ip:${args.clientKey}`)).first(),
+    ]);
+    const lockedUntil = throttle?.lockedUntil ?? 0;
+    return {
+      user,
+      lockedUntil: lockedUntil > Date.now() ? lockedUntil : null,
+    };
+  },
+});
+
+export const completeLogin = mutation({
+  args: {
+    ...serverSecretArg,
+    userId: v.id("users"),
+    clientKey: v.string(),
+    deviceName: v.string(),
+    ipAddress: v.string(),
+  },
+  handler: async (ctx, args) => {
+    assertServerSecret(args.serverSecret);
+    const throttle = await ctx.db.query("loginThrottles")
+      .withIndex("by_key", (q) => q.eq("keyHash", `ip:${args.clientKey}`))
+      .first();
+    if (throttle?.lockedUntil && throttle.lockedUntil > Date.now()) {
+      return { ok: false as const, lockedUntil: throttle.lockedUntil };
+    }
+
+    const user = await ctx.db.get(args.userId);
+    if (!user || user.status !== "active") return { ok: false as const, lockedUntil: null };
+
+    const devices = await ctx.db.query("userDevices")
+      .withIndex("by_userId", (q) => q.eq("userId", String(args.userId)))
+      .collect();
+    const existing = devices.find((device) =>
+      device.deviceName === args.deviceName && device.ipAddress === args.ipAddress
+    );
+    const now = Date.now();
+    if (existing) {
+      await ctx.db.patch(existing._id, { lastSeenAt: now, loginCount: existing.loginCount + 1 });
+    } else {
+      await ctx.db.insert("userDevices", {
+        userId: String(args.userId),
+        deviceName: args.deviceName,
+        ipAddress: args.ipAddress,
+        firstSeenAt: now,
+        lastSeenAt: now,
+        loginCount: 1,
+      });
+    }
+    if (throttle) await ctx.db.delete(throttle._id);
+    return { ok: true as const, lockedUntil: null };
+  },
+});
+
 export const getById = query({
   args: { ...serverSecretArg, userId: v.id("users") },
   handler: async (ctx, args) => {
@@ -51,9 +112,17 @@ export const createInitialSuperadmin = mutation({
     name: v.string(),
     email: v.string(),
     passwordHash: v.string(),
+    privacyPolicyVersion: v.string(),
+    privacyAccepted: v.boolean(),
+    termsVersion: v.string(),
+    termsAccepted: v.boolean(),
+    analyticsConsent: v.union(v.literal("accepted"), v.literal("declined"), v.literal("not_selected")),
   },
   handler: async (ctx, args) => {
     assertServerSecret(args.serverSecret);
+    if (!args.privacyAccepted || !args.termsAccepted) {
+      throw new Error("Privacy Policy and Terms acceptance are required to create the account.");
+    }
     const existing = await ctx.db.query("users").first();
     if (existing) {
       throw new Error("Initial Superadmin account has already been claimed.");
@@ -66,6 +135,12 @@ export const createInitialSuperadmin = mutation({
       passwordHash: args.passwordHash,
       role: "SUPERADMIN",
       status: "active",
+      privacyPolicyVersion: args.privacyPolicyVersion,
+      privacyAcknowledgedAt: now,
+      termsVersion: args.termsVersion,
+      termsAcceptedAt: now,
+      analyticsConsent: args.analyticsConsent,
+      analyticsConsentAt: args.analyticsConsent === "not_selected" ? undefined : now,
       createdAt: now,
       updatedAt: now,
     });
@@ -87,9 +162,43 @@ export const createInitialSuperadmin = mutation({
       email: normalizedEmail,
       role: "SUPERADMIN" as const,
       status: "active" as const,
+      analyticsConsent: args.analyticsConsent,
       createdAt: now,
       updatedAt: now,
     };
+  },
+});
+
+export const getAnalyticsConsent = query({
+  args: { ...serverSecretArg, userId: v.id("users") },
+  handler: async (ctx, args) => {
+    assertServerSecret(args.serverSecret);
+    const user = await ctx.db.get(args.userId);
+    if (!user) throw new Error("User account not found.");
+    return {
+      preference: user.analyticsConsent ?? "not_selected",
+      updatedAt: user.analyticsConsentAt ?? null,
+    };
+  },
+});
+
+export const setAnalyticsConsent = mutation({
+  args: {
+    ...serverSecretArg,
+    userId: v.id("users"),
+    preference: v.union(v.literal("accepted"), v.literal("declined")),
+  },
+  handler: async (ctx, args) => {
+    assertServerSecret(args.serverSecret);
+    const user = await ctx.db.get(args.userId);
+    if (!user) throw new Error("User account not found.");
+    const now = Date.now();
+    await ctx.db.patch(args.userId, {
+      analyticsConsent: args.preference,
+      analyticsConsentAt: now,
+      updatedAt: now,
+    });
+    return { preference: args.preference, updatedAt: now };
   },
 });
 
@@ -100,6 +209,11 @@ export const createAccount = mutation({
     email: v.string(),
     passwordHash: v.string(),
     role: v.union(v.literal("SUPERADMIN"), v.literal("ADMIN")),
+    privacyPolicyVersion: v.string(),
+    privacyAccepted: v.boolean(),
+    termsVersion: v.string(),
+    termsAccepted: v.boolean(),
+    analyticsConsent: v.union(v.literal("accepted"), v.literal("declined"), v.literal("not_selected")),
     actorUserId: v.string(),
     actorName: v.string(),
     actorRole: v.string(),
@@ -108,6 +222,9 @@ export const createAccount = mutation({
     assertServerSecret(args.serverSecret);
     if (args.actorRole !== "SUPERADMIN") {
       throw new Error("Forbidden: Only SUPERADMIN accounts can create administrator accounts.");
+    }
+    if (!args.privacyAccepted || !args.termsAccepted) {
+      throw new Error("Privacy Policy and Terms acceptance are required to create the account.");
     }
     const normalizedEmail = args.email.trim().toLowerCase();
     const duplicate = await ctx.db
@@ -124,6 +241,12 @@ export const createAccount = mutation({
       passwordHash: args.passwordHash,
       role: args.role,
       status: "active",
+      privacyPolicyVersion: args.privacyPolicyVersion,
+      privacyAcknowledgedAt: now,
+      termsVersion: args.termsVersion,
+      termsAcceptedAt: now,
+      analyticsConsent: args.analyticsConsent,
+      analyticsConsentAt: args.analyticsConsent === "not_selected" ? undefined : now,
       createdAt: now,
       updatedAt: now,
     });
@@ -145,6 +268,7 @@ export const createAccount = mutation({
       email: normalizedEmail,
       role: args.role,
       status: "active" as const,
+      analyticsConsent: args.analyticsConsent,
       createdAt: now,
       updatedAt: now,
     };

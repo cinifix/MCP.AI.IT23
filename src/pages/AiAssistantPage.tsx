@@ -3,8 +3,6 @@ import {
   Bookmark,
   Bot,
   CheckCircle2,
-  ChevronDown,
-  ChevronRight,
   Plus,
   Search,
   Send,
@@ -14,7 +12,6 @@ import { api } from "../services/api";
 import type {
   ChatTurn,
   ConversationThread,
-  McpTraceStep,
   PendingAdjustmentConfirmation,
 } from "../types";
 import { formatDateTime } from "../utils/format";
@@ -116,84 +113,6 @@ function FormattedMessageText({ text }: { text: string }) {
   );
 }
 
-function TraceCollapsible({ trace }: { trace: McpTraceStep[] }) {
-  const [expanded, setExpanded] = useState(false);
-  if (!trace || trace.length === 0) return null;
-
-  return (
-    <div className="mt-3 border border-[#302B38] bg-[#0A0910] rounded-md overflow-hidden">
-      <button
-        type="button"
-        onClick={() => setExpanded(!expanded)}
-        className="w-full px-3.5 py-2 flex items-center justify-between text-xs hover:bg-[#191720]/70 transition-colors"
-      >
-        <span className="flex items-center gap-2 text-[#C9B6FF] font-medium">
-          {expanded ? (
-            <ChevronDown className="w-3.5 h-3.5" />
-          ) : (
-            <ChevronRight className="w-3.5 h-3.5" />
-          )}
-          <span>
-            MCP Execution Pipeline · {trace.length}{" "}
-            {trace.length === 1 ? "tool call" : "tool calls"}
-          </span>
-        </span>
-        <span className="text-[11px] text-[#77717F] font-mono-num">
-          {trace.map((t) => t.toolName).join(" → ")}
-        </span>
-      </button>
-
-      {expanded && (
-        <div className="border-t border-[#302B38] p-3.5 space-y-3 text-xs">
-          <div className="text-[11px] text-[#A6A2AE] font-mono-num">
-            AI Intent → Tool Selection → MCP Streamable HTTP → Convex Database → Grounded Response
-          </div>
-          {trace.map((step) => (
-            <div
-              key={step.step}
-              className="p-3 rounded bg-[#14121A] border border-[#302B38] space-y-2"
-            >
-              <div className="flex items-center justify-between gap-2">
-                <span className="font-mono-num font-semibold text-[#C9B6FF]">
-                  {step.step}. {step.toolName}
-                </span>
-                <span
-                  className={`font-mono-num text-[11px] ${
-                    step.status === "error"
-                      ? "text-[#FF5B5B]"
-                      : step.status === "awaiting_confirmation"
-                      ? "text-[#FF5B1F]"
-                      : "text-[#68C99A]"
-                  }`}
-                >
-                  {step.status} · {step.durationMs}ms
-                </span>
-              </div>
-              <p className="text-[#A6A2AE]">{step.summary}</p>
-              <div className="grid sm:grid-cols-2 gap-2">
-                <div>
-                  <p className="text-[10px] text-[#77717F] mb-1">Arguments</p>
-                  <pre className="p-2 rounded bg-[#0A0910] border border-[#302B38] text-[11px] font-mono-num text-[#A6A2AE] overflow-x-auto max-h-32">
-                    {JSON.stringify(step.args, null, 2)}
-                  </pre>
-                </div>
-                {step.result !== undefined && (
-                  <div>
-                    <p className="text-[10px] text-[#77717F] mb-1">Convex MCP Payload</p>
-                    <pre className="p-2 rounded bg-[#0A0910] border border-[#302B38] text-[11px] font-mono-num text-[#A6A2AE] overflow-x-auto max-h-32">
-                      {JSON.stringify(step.result, null, 2)}
-                    </pre>
-                  </div>
-                )}
-              </div>
-            </div>
-          ))}
-        </div>
-      )}
-    </div>
-  );
-}
-
 export function AiAssistantPage({
   currentUserId,
   onNotify,
@@ -230,7 +149,11 @@ export function AiAssistantPage({
 
   useEffect(() => {
     const container = messagesContainerRef.current;
-    container?.scrollTo({ top: container.scrollHeight, behavior: "smooth" });
+    const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    container?.scrollTo({
+      top: container.scrollHeight,
+      behavior: reduceMotion ? "auto" : "smooth",
+    });
   }, [activeThread?.messages.length, activeThreadId, sending]);
 
   const startNewThread = () => {
@@ -529,6 +452,7 @@ export function AiAssistantPage({
                         toggleSaveThread(t.id);
                       }}
                       title={t.saved ? "Remove bookmark" : "Save conversation"}
+                      aria-label={`${t.saved ? "Remove bookmark from" : "Save"} conversation: ${t.title}`}
                       className={`p-1 rounded ${
                         t.saved
                           ? "text-[#C9B6FF]"
@@ -622,8 +546,6 @@ export function AiAssistantPage({
                     </div>
 
                     <FormattedMessageText text={turn.content} />
-
-                    {turn.trace && <TraceCollapsible trace={turn.trace} />}
 
                     {/* Explicit Confirmation Dialog for Sensitive Stock Mutation */}
                     {turn.pendingConfirmation && turn.confirmationState === "pending" && (
@@ -722,7 +644,7 @@ export function AiAssistantPage({
             {sending && (
               <div className="bg-[#0A0910] border border-[#302B38] rounded-md px-4 py-3 max-w-md">
                 <p className="text-xs font-medium text-[#C9B6FF]">
-                  AI Thinking · Discovering & executing MCP tools...
+                  CINI FIX AI is thinking...
                 </p>
                 <p className="text-[11px] text-[#77717F] mt-1">
                   Querying Convex Cloud records via Streamable HTTP

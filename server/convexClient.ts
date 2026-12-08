@@ -52,14 +52,21 @@ export const convexRefs = {
   users: {
     countUsers: makeFunctionReference<"query">("users:countUsers"),
     getByEmail: makeFunctionReference<"query">("users:getByEmail"),
+    getLoginContext: makeFunctionReference<"query">("users:getLoginContext"),
+    completeLogin: makeFunctionReference<"mutation">("users:completeLogin"),
     getById: makeFunctionReference<"query">("users:getById"),
     listUsers: makeFunctionReference<"query">("users:listUsers"),
     createInitialSuperadmin: makeFunctionReference<"mutation">("users:createInitialSuperadmin"),
+    getAnalyticsConsent: makeFunctionReference<"query">("users:getAnalyticsConsent"),
+    setAnalyticsConsent: makeFunctionReference<"mutation">("users:setAnalyticsConsent"),
     createAccount: makeFunctionReference<"mutation">("users:createAccount"),
     updateAccountStatus: makeFunctionReference<"mutation">("users:updateAccountStatus"),
     checkLoginLock: makeFunctionReference<"query">("users:checkLoginLock"),
     recordLoginFailure: makeFunctionReference<"mutation">("users:recordLoginFailure"),
     clearLoginFailures: makeFunctionReference<"mutation">("users:clearLoginFailures"),
+  },
+  analytics: {
+    recordEvent: makeFunctionReference<"mutation">("analytics:recordEvent"),
   },
   products: {
     list: makeFunctionReference<"query">("products:list"),
