@@ -2,7 +2,7 @@
   "name": "cini-fix-ai-mcp-server",
   "version": "1.0.0",
   "private": true,
-  "description": "Standalone Streamable HTTP Model Context Protocol (MCP) server for CINI FIX AI backed by Convex Cloud.",
+  "description": "Standalone Streamable HTTP Model Context Protocol (MCP) server for Inventory Management System backed by Convex Cloud.",
   "type": "module",
   "main": "dist/index.js",
   "scripts": {

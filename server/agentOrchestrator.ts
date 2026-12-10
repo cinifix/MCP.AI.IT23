@@ -90,7 +90,7 @@ async function generateGeminiContentWithFallback(
   }
 }
 
-const SYSTEM_INSTRUCTION = `You are CINI FIX AI, the operations intelligence assistant for a Retail and Beverage Store using Philippine Peso (PHP / ₱).
+const SYSTEM_INSTRUCTION = `You are the Inventory Management System assistant for a Retail and Beverage Store using Philippine Peso (PHP / ₱).
 You interact with live business records exclusively through Model Context Protocol (MCP) tools connected to the store's Convex Cloud database.
 
 Strict operational rules:
@@ -107,7 +107,7 @@ Strict operational rules:
 8. If an MCP tool returns an error (such as disconnected MCP server or missing CONVEX_URL), report the exact operational cause honestly and never claim an action succeeded.`;
 
 const TOOL_SCOPE_REPLY =
-  "I can only help with CINI FIX AI store data using the available tools: inventory and stock, low-stock or expiring products, sales summaries, business overview, and inventory stock adjustments. Please ask about one of these.";
+  "I can only help with Inventory Management System store data using the available tools: inventory and stock, low-stock or expiring products, sales summaries, business overview, and inventory stock adjustments. Please ask about one of these.";
 
 const INVENTORY_TERMS = /\b(inventory|inventories|product|products|item|items|sku|stock|quantity|quantities|unit|units|bottles?|cans?|packs?|boxes|pcs|restock|imbentaryo|produkto|paninda|stock level)\b/i;
 const SALES_TERMS = /\b(sales?|revenue|transactions?|sold|items sold|halin|baligya)\b/i;
@@ -160,7 +160,7 @@ export async function runAgentChat(
   const discovery = await discoverMcpTools();
   if (!discovery.connected) {
     return {
-      reply: `Unable to reach the CINI FIX AI MCP Server at ${discovery.serverUrl}. Reason: ${discovery.error ?? "Connection refused"}. Verify the MCP server is running and try again.`,
+      reply: `Unable to reach the Inventory Management System MCP Server at ${discovery.serverUrl}. Reason: ${discovery.error ?? "Connection refused"}. Verify the MCP server is running and try again.`,
       trace: [],
       mcpConnected: false,
       discoveredToolsCount: 0,

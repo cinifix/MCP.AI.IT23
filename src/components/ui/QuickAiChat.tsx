@@ -262,7 +262,7 @@ export function QuickAiChat({
           <div className="flex items-start gap-3">
             <span className="mt-0.5 grid h-9 w-9 shrink-0 place-items-center rounded-lg border border-[#C9B6FF]/20 bg-[#C9B6FF]/10 text-[#C9B6FF]"><Bot size={18} /></span>
             <div>
-              <h2 id={titleId} className="text-base font-semibold text-white">Ask CINI FIX AI</h2>
+              <h2 id={titleId} className="text-base font-semibold text-white">Ask Inventory Assistant</h2>
               <p className="mt-1 text-[11px] leading-5 text-[#A6A2AE]">Quick chat · Conversations are saved in the AI Assistant module.</p>
             </div>
           </div>
@@ -284,7 +284,7 @@ export function QuickAiChat({
             <div key={message.id} className={`flex gap-2.5 ${message.role === "user" ? "justify-end" : "justify-start"}`}>
               {message.role === "assistant" && <span className="mt-1 grid h-7 w-7 shrink-0 place-items-center rounded-full bg-[#C9B6FF]/10 text-[#C9B6FF]"><Bot size={15} /></span>}
               <div className={`max-w-[88%] rounded-xl border px-3.5 py-3 ${message.role === "user" ? "border-[#C9B6FF]/15 bg-[#24202D]" : "border-[#302B38] bg-[#0A0910]"}`}>
-                <div className="mb-1.5 flex items-center justify-between gap-4 text-[10px] text-[#8F8B98]"><span>{message.role === "user" ? "You" : "CINI FIX AI"}</span><time>{formatDateTime(message.timestamp)}</time></div>
+                <div className="mb-1.5 flex items-center justify-between gap-4 text-[10px] text-[#8F8B98]"><span>{message.role === "user" ? "You" : "Inventory Assistant"}</span><time>{formatDateTime(message.timestamp)}</time></div>
                 <p className="whitespace-pre-wrap break-words text-xs leading-5 text-white [overflow-wrap:anywhere]">{message.content}</p>
                 {message.pendingConfirmation && message.confirmationState === "pending" && (
                   <div className="mt-3 rounded-lg border border-[#F4C76A]/30 bg-[#F4C76A]/[0.06] p-3">
@@ -298,11 +298,11 @@ export function QuickAiChat({
             </div>
           ))}
 
-          {sending && <div className="flex items-center gap-2 pl-9 text-[11px] text-[#A6A2AE]" role="status"><LoaderCircle size={14} className="animate-spin text-[#C9B6FF]" /> CINI FIX AI is thinking…</div>}
+          {sending && <div className="flex items-center gap-2 pl-9 text-[11px] text-[#A6A2AE]" role="status"><LoaderCircle size={14} className="animate-spin text-[#C9B6FF]" /> Inventory Assistant is thinking…</div>}
         </div>
 
         <form onSubmit={submit} className="mt-4 flex items-end gap-2 border-t border-[#302B38] pt-4">
-          <label className="sr-only" htmlFor="quick-ai-prompt">Ask CINI FIX AI a question</label>
+          <label className="sr-only" htmlFor="quick-ai-prompt">Ask Inventory Assistant a question</label>
           <textarea
             id="quick-ai-prompt"
             value={draft}

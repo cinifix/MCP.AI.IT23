@@ -84,7 +84,7 @@ export function LandingPage({
 
                 <p className="text-base sm:text-lg text-[#A6A2AE] mt-6 leading-relaxed max-w-xl">
                   Take control of your inventory with intelligent automation. Track products,
-                  monitor sales, and make smarter business decisions with CINI FIX AI.
+                  monitor sales, and make smarter business decisions with Inventory Management System.
                 </p>
 
                 <div className="mt-8 flex flex-wrap items-center gap-4">

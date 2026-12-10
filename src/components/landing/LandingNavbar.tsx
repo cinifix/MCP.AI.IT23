@@ -29,13 +29,13 @@ export function LandingNavbar({
           type="button"
           onClick={() => navigate("/")}
           className="inline-flex items-center gap-3 rounded-md text-left"
-          aria-label="CINI FIX AI home"
+          aria-label="Inventory Management System home"
         >
           <span className="grid h-10 w-10 place-items-center rounded-xl border border-[#C9B6FF]/20 bg-[#C9B6FF]/[0.08] text-[#C9B6FF]">
             <Boxes size={21} strokeWidth={1.8} aria-hidden="true" />
           </span>
           <span>
-            <span className="block font-display text-sm font-bold tracking-[0.1em] text-white">CINI FIX AI</span>
+            <span className="block max-w-[180px] font-display text-xs font-bold leading-tight tracking-[0.04em] text-white sm:max-w-none sm:text-sm">Inventory Management System</span>
             <span className="mt-0.5 hidden text-[10px] text-[#A6A2AE] sm:block">Manage Smarter. Stock Better.</span>
           </span>
         </button>

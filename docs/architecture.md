@@ -1,4 +1,4 @@
-# CINI FIX AI — System Architecture
+# Inventory Management System — System Architecture
 
 ## 1. End-to-End Agentic MCP Flow
 

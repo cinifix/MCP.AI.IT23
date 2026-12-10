@@ -241,7 +241,7 @@ export default function App() {
   if (!user) {
     if (publicRoute === "landing") {
       return (
-        <Suspense fallback={<div className="session-loading" role="status" aria-label="Loading CINI FIX AI"><span className="session-loading-indicator" /></div>}>
+        <Suspense fallback={<div className="session-loading" role="status" aria-label="Loading Inventory Management System"><span className="session-loading-indicator" /></div>}>
           <LandingPage onNavigateRoute={navigateRoute} />
         </Suspense>
       );
@@ -266,7 +266,7 @@ export default function App() {
 
   if (publicRoute === "landing") {
     return (
-      <Suspense fallback={<div className="session-loading" role="status" aria-label="Loading CINI FIX AI"><span className="session-loading-indicator" /></div>}>
+      <Suspense fallback={<div className="session-loading" role="status" aria-label="Loading Inventory Management System"><span className="session-loading-indicator" /></div>}>
         <LandingPage onNavigateRoute={navigateRoute} isAuthenticated />
       </Suspense>
     );
@@ -281,10 +281,10 @@ export default function App() {
         onLogout={handleLogout}
       >
         <Suspense fallback={(
-          <div className="page-loading" role="status" aria-label="Loading CINI FIX AI workspace">
+          <div className="page-loading" role="status" aria-label="Loading Inventory Management System workspace">
             <div className="page-loading-brand">
               <span className="page-loading-glow" aria-hidden="true" />
-              <span className="page-loading-name">CINI FIX AI</span>
+              <span className="page-loading-name">Inventory Management System</span>
               <span className="page-loading-caption" aria-hidden="true">Loading workspace</span>
               <span className="page-loading-dots" aria-hidden="true"><i /><i /><i /></span>
             </div>

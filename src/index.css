@@ -792,7 +792,7 @@ button[class*="bg-[#FF5B1F]"] {
   background: #463F52;
 }
 
-/* CINI FIX AI navigation: blue glass sidebar */
+/* Inventory Management System navigation: blue glass sidebar */
 .app-sidebar {
   position: relative;
   isolation: isolate;
@@ -861,10 +861,11 @@ button[class*="bg-[#FF5B1F]"] {
 .sidebar-brand-name {
   display: block;
   color: #fff;
-  font-size: 15px;
+  max-width: 168px;
+  font-size: 12px;
   font-weight: 750;
-  letter-spacing: 0.08em;
-  white-space: nowrap;
+  letter-spacing: 0.025em;
+  line-height: 1.25;
 }
 
 .sidebar-brand-tagline {

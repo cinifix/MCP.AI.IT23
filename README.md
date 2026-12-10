@@ -1,8 +1,8 @@
-# CINI FIX AI
+# Inventory Management System
 
 **Manage Smarter. Stock Better.**
 
-CINI FIX AI is an agentic AI-powered inventory, sales, expense, and investment management platform built for Retail & Beverage Store operations (denominated in Philippine Peso, `PHP` / `₱`). Developed as an academic capstone for **IT23 — System Integration and Architecture II**, it integrates a React + TypeScript operational dashboard with Google Gemini tool calling, an official **Model Context Protocol (MCP)** server over **Streamable HTTP**, and a live **Convex Cloud** database.
+Inventory Management System is an agentic AI-powered inventory, sales, expense, and investment management platform built for Retail & Beverage Store operations (denominated in Philippine Peso, `PHP` / `₱`). Developed as an academic capstone for **IT23 — System Integration and Architecture II**, it integrates a React + TypeScript operational dashboard with Google Gemini tool calling, an official **Model Context Protocol (MCP)** server over **Streamable HTTP**, and a live **Convex Cloud** database.
 
 ---
 
@@ -40,7 +40,7 @@ Small and mid-sized retail and beverage stores frequently suffer from fragmented
 USER
   │
   ▼
-CINI FIX AI WEB APPLICATION (React + TypeScript + Tailwind CSS)
+Inventory Management System WEB APPLICATION (React + TypeScript + Tailwind CSS)
   │  Authorization: Bearer <token>
   ▼
 BACKEND AGENT ORCHESTRATOR (Express + @google/genai gemini-4-hydrogen)
@@ -51,7 +51,7 @@ BACKEND AGENT ORCHESTRATOR (Express + @google/genai gemini-4-hydrogen)
 MCP CLIENT (StreamableHTTPClientTransport)
   │  HTTP POST / GET / DELETE -> /mcp (mcp-session-id)
   ▼
-CUSTOM CINI FIX AI MCP SERVER (@modelcontextprotocol/sdk + Zod)
+CUSTOM Inventory Management System MCP SERVER (@modelcontextprotocol/sdk + Zod)
   │  6 Registered Tools (get_inventory, get_sales_summary, etc.)
   ▼
 CONVEX CLOUD DATABASE (ConvexHttpClient -> CONVEX_URL)
@@ -127,7 +127,7 @@ Defined in `convex/schema.ts`:
    - `CINI_FIX_SERVER_SECRET` — Generate 32 random bytes (64 hex characters); use the same value in root `.env`, `mcp-server/.env`, and the Convex deployment environment. Public Convex functions reject calls without it.
    - `SESSION_SECRET` — A separate random value of at least 32 characters for persistent production sessions.
    - Deploy the updated Convex functions after setting the Convex secret with `npx convex deploy` (or `npx convex dev` for development).
-5. **Run the CINI FIX AI web application**:
+5. **Run the Inventory Management System web application**:
    ```bash
    npm run dev
    ```

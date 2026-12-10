@@ -131,7 +131,7 @@ export function LoginPage({
           <div aria-hidden="true" className="login-brand-mark">
             <Boxes size={20} strokeWidth={1.8} />
           </div>
-          <span className="login-brand-name">CINI FIX AI</span>
+          <span className="login-brand-name">Inventory Management System</span>
           {onBackToLanding && (
             <button type="button" onClick={onBackToLanding} className="login-back-link">
               <ArrowLeft aria-hidden="true" size={14} />

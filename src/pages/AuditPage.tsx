@@ -116,7 +116,7 @@ function openPrintablePdf(
       <head>
         <meta charset="utf-8" />
         <meta name="viewport" content="width=device-width, initial-scale=1" />
-        <title>CINI FIX AI - ${escapeHtml(reportTitle)}</title>
+        <title>Inventory Management System - ${escapeHtml(reportTitle)}</title>
         <style>
           @page { size: A4 landscape; margin: 16mm; }
           * { box-sizing: border-box; }
@@ -142,14 +142,14 @@ function openPrintablePdf(
       </head>
       <body>
         <header class="brand">
-          <div class="mark" aria-label="CINI FIX AI logo">
+          <div class="mark" aria-label="Inventory Management System logo">
             <svg width="26" height="26" viewBox="0 0 26 26" fill="none" xmlns="http://www.w3.org/2000/svg">
               <path d="M4 7.5 13 3l9 4.5v11L13 23l-9-4.5v-11Z" stroke="white" stroke-width="1.8" stroke-linejoin="round"/>
               <path d="M4.5 7.8 13 12l8.5-4.2M13 12v10" stroke="white" stroke-width="1.8" stroke-linejoin="round"/>
               <path d="M8 10v4m4-2v5m4-7v4" stroke="white" stroke-width="1.6" stroke-linecap="round"/>
             </svg>
           </div>
-          <div><h1 class="brand-name">CINI FIX AI</h1><p class="brand-tagline">Manage Smarter. Stock Better.</p></div>
+          <div><h1 class="brand-name">Inventory Management System</h1><p class="brand-tagline">Manage Smarter. Stock Better.</p></div>
         </header>
         <main>
           <h2>${escapeHtml(reportTitle)}</h2>
@@ -158,7 +158,7 @@ function openPrintablePdf(
           ${metricMarkup}
           ${tableMarkup}
         </main>
-        <footer>CINI FIX AI · Inventory and Retail Operations Report · All amounts in PHP</footer>
+        <footer>Inventory Management System · Inventory and Retail Operations Report · All amounts in PHP</footer>
         <script>window.addEventListener("load", () => setTimeout(() => window.print(), 300));</script>
       </body>
     </html>`);

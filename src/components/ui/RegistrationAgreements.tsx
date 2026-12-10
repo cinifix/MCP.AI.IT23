@@ -8,9 +8,9 @@ type DocumentKind = "privacy" | "terms" | "analytics";
 const documentCopy: Record<DocumentKind, { title: string; subtitle: string; sections: { title: string; body: string }[] }> = {
   privacy: {
     title: "Privacy Policy",
-    subtitle: "Version 1.0 · CINI FIX AI · Philippine Data Privacy Act of 2012 (RA 10173)",
+    subtitle: "Version 1.0 · Inventory Management System · Philippine Data Privacy Act of 2012 (RA 10173)",
     sections: [
-      { title: "Who is responsible", body: "CINI FIX AI is operated by [BUSINESS / DATA CONTROLLER NAME — owner must supply]. Privacy contact: [PRIVACY EMAIL OR CONTACT — owner must supply]. No Data Protection Officer or business address is identified here because the owner has not supplied those details." },
+      { title: "Who is responsible", body: "Inventory Management System is operated by [BUSINESS / DATA CONTROLLER NAME — owner must supply]. Privacy contact: [PRIVACY EMAIL OR CONTACT — owner must supply]. No Data Protection Officer or business address is identified here because the owner has not supplied those details." },
       { title: "Information we handle", body: "Account details include your name, email address, role, account status, and a password hash (the password itself is not stored). The system processes product names, SKUs, stock, prices, suppliers and expiry dates; sales, expense and investment records; and activity/security logs. The application may receive your IP address and browser/device details for login security and device records." },
       { title: "AI Assistant", body: "When you use the AI Assistant, your question is processed by the application server and may be sent to the configured Gemini service. The assistant can query or update only the store records exposed by its registered tools. Do not include sensitive personal information in prompts. Private conversation text is not sent to website analytics." },
       { title: "Purpose and access", body: "Information is used to authenticate users, operate inventory and financial features, protect accounts, maintain audit trails, and answer store questions. Access is limited by application roles and server-side authorization. The database is hosted by Convex; the owner should confirm deployment region, subprocessors, and applicable vendor terms before publication." },
@@ -23,9 +23,9 @@ const documentCopy: Record<DocumentKind, { title: string; subtitle: string; sect
     title: "Terms and Conditions",
     subtitle: "Version 1.0 · Effective upon account creation",
     sections: [
-      { title: "Acceptance and account eligibility", body: "By creating an account, you confirm that you are authorized by the store or organization to use CINI FIX AI and agree to these terms. Keep your account information accurate and your credentials private. Each user is responsible for activity performed through their account." },
+      { title: "Acceptance and account eligibility", body: "By creating an account, you confirm that you are authorized by the store or organization to use Inventory Management System and agree to these terms. Keep your account information accurate and your credentials private. Each user is responsible for activity performed through their account." },
       { title: "Roles and responsibilities", body: "Superadmins manage administrator accounts and workspace settings. Admins use the operational features allowed by their role. Do not share accounts or attempt to access another user's account or records. The owner must configure users and permissions appropriately." },
-      { title: "Business records", body: "Users are responsible for entering accurate product, inventory, sales, expense, investment, and expiry information. Confirm amounts, quantities, and stock adjustments before saving. CINI FIX AI is an operational tool and does not replace accounting, tax, inventory, or professional advice." },
+      { title: "Business records", body: "Users are responsible for entering accurate product, inventory, sales, expense, investment, and expiry information. Confirm amounts, quantities, and stock adjustments before saving. Inventory Management System is an operational tool and does not replace accounting, tax, inventory, or professional advice." },
       { title: "AI Assistant limitations", body: "AI responses are generated from available records and registered tools and may be incomplete or incorrect. Verify important answers against the underlying records. The assistant must not be used for unrelated questions, and stock-changing actions require the application's confirmation flow." },
       { title: "Prohibited use and security", body: "Do not disrupt, probe, reverse engineer, bypass access controls, upload malicious content, or use the service unlawfully. Protect your device and report suspected unauthorized access promptly to the workspace owner." },
       { title: "Availability, records and liability", body: "The service may be unavailable during maintenance, outages, or third-party failures. Maintain appropriate business backups and review critical records. To the extent permitted by law, the application is provided without a guarantee of uninterrupted or error-free operation. Nothing here excludes liability that cannot legally be excluded." },
@@ -100,7 +100,7 @@ export function RegistrationAgreements({
         <span className="agreement-icon"><FileText size={18} aria-hidden="true" /></span>
         <div className="agreement-copy">
           <h3>Terms and Conditions</h3>
-          <p>Rules for using CINI FIX AI</p>
+          <p>Rules for using Inventory Management System</p>
         </div>
         <span className={`agreement-status ${termsAccepted ? "is-complete" : ""}`}>
           {termsAccepted ? <CheckCircle2 size={15} aria-hidden="true" /> : <Circle size={15} aria-hidden="true" />} {statusLabel(termsAccepted)}

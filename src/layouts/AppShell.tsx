@@ -166,7 +166,7 @@ export function AppShell({
     <div className={`app-sidebar ${sidebarOpen ? "is-expanded" : "is-collapsed"}`}>
       <div className="sidebar-brand">
         <span className="sidebar-brand-mark" aria-hidden="true"><Boxes className="h-5 w-5" /></span>
-        {sidebarOpen ? <div className="min-w-0"><span className="sidebar-brand-name">CINI FIX AI</span><p className="sidebar-brand-tagline">Manage Smarter. Stock Better.</p></div> : <span className="sidebar-brand-short">CF</span>}
+        {sidebarOpen ? <div className="min-w-0"><span className="sidebar-brand-name">Inventory Management System</span><p className="sidebar-brand-tagline">Manage Smarter. Stock Better.</p></div> : <span className="sidebar-brand-short">IMS</span>}
         <button type="button" onClick={closeMobileDrawer} className="sidebar-close lg:hidden" aria-label="Close navigation"><X className="h-4 w-4" /></button>
       </div>
 
@@ -248,7 +248,7 @@ export function AppShell({
             </button>
             <div className="flex items-center gap-2 text-sm min-w-0">
               <span className="text-[#77717F] hidden sm:inline whitespace-nowrap">
-                CINI FIX AI
+                Inventory Management System
               </span>
               <span className="text-[#77717F] hidden sm:inline" aria-hidden="true">
                 /
@@ -268,13 +268,13 @@ export function AppShell({
       {activePage !== "ai-assistant" && (
         <div className="group fixed bottom-5 right-5 z-40 sm:bottom-7 sm:right-7">
           <span className="pointer-events-none absolute right-[calc(100%+0.75rem)] top-1/2 hidden -translate-y-1/2 whitespace-nowrap rounded-md border border-[#494253] bg-[#191720] px-3 py-2 text-xs font-medium text-white shadow-lg group-hover:block group-focus-within:block sm:block sm:opacity-0 sm:transition-opacity sm:group-hover:opacity-100 sm:group-focus-within:opacity-100">
-            Ask CINI FIX AI
+            Ask Inventory Assistant
           </span>
           <button
             type="button"
             onClick={() => setQuickAiOpen(true)}
-            aria-label="Ask CINI FIX AI"
-            title="Ask CINI FIX AI"
+            aria-label="Ask Inventory Assistant"
+            title="Ask Inventory Assistant"
             className="grid h-14 w-14 place-items-center rounded-full border border-[#E5D9FF] bg-[#C9B6FF] text-[#0A0910] shadow-[0_8px_32px_rgba(201,182,255,0.28)] transition-transform hover:scale-105 hover:bg-[#D8CAFF] active:scale-95 sm:h-16 sm:w-16"
           >
             <Bot className="h-6 w-6 sm:h-7 sm:w-7" aria-hidden="true" />

@@ -119,7 +119,7 @@ app.get("/api/system/status", async (_req, res) => {
   const mcpStatus = await discoverMcpTools(resolveMcpServerUrl());
 
   res.json({
-    app: "CINI FIX AI",
+    app: "Inventory Management System",
     currency: "PHP",
     convexConfigured,
     convexReachable,
@@ -956,7 +956,7 @@ async function startServer() {
   }
 
   const server = app.listen(PORT, "0.0.0.0", () => {
-    console.log("CINI FIX AI is ready:");
+    console.log("Inventory Management System is ready:");
     console.log(`  Local:   http://localhost:${PORT}`);
 
     const networkAddresses = Object.values(os.networkInterfaces())
@@ -985,6 +985,6 @@ async function startServer() {
 }
 
 startServer().catch((err) => {
-  console.error("Failed to start CINI FIX AI server:", err);
+  console.error("Failed to start Inventory Management System server:", err);
   process.exit(1);
 });

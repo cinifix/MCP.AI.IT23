@@ -345,7 +345,7 @@ export function AiAssistantPage({
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-2">
         <div>
           <h1 className="font-display text-2xl sm:text-3xl font-bold tracking-tight text-white">
-            CINI FIX AI Workspace
+            Inventory Management System Workspace
           </h1>
          
         </div>
@@ -474,7 +474,7 @@ export function AiAssistantPage({
             <div className="flex items-center gap-2.5">
               <Bot className="w-4 h-4 text-[#C9B6FF]" />
               <div>
-                <p className="text-xs sm:text-sm font-semibold text-white">CINI FIX AI Operations Agent</p>
+                <p className="text-xs sm:text-sm font-semibold text-white">Inventory Management System Operations Agent</p>
                 <p className="text-[10px] sm:text-[11px] text-[#77717F]">
                   Grounded in live Convex records via MCP
                 </p>
@@ -538,7 +538,7 @@ export function AiAssistantPage({
                           turn.role === "user" ? "text-[#A6A2AE]" : "text-[#C9B6FF]"
                         }`}
                       >
-                        {turn.role === "user" ? "You" : "CINI FIX AI"}
+                        {turn.role === "user" ? "You" : "Inventory Management System"}
                       </span>
                       <span className="text-[10px] text-[#77717F] font-mono-num">
                         {formatDateTime(turn.timestamp)}
@@ -644,7 +644,7 @@ export function AiAssistantPage({
             {sending && (
               <div className="bg-[#0A0910] border border-[#302B38] rounded-md px-4 py-3 max-w-md">
                 <p className="text-xs font-medium text-[#C9B6FF]">
-                  CINI FIX AI is thinking...
+                  Inventory Management System is thinking...
                 </p>
                 <p className="text-[11px] text-[#77717F] mt-1">
                   Querying Convex Cloud records via Streamable HTTP

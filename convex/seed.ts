@@ -276,7 +276,7 @@ export const seedRetailCatalog = mutation({
       userName: args.actorName,
       userRole: args.actorRole,
       action: "Seeded Retail & Beverage Store catalog (12 products)",
-      affectedRecord: "CINI FIX AI Catalog",
+      affectedRecord: "Inventory Management System Catalog",
       recordType: "system",
       isAiTriggered: false,
       createdAt: now,

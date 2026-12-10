@@ -1,4 +1,4 @@
-# CINI FIX AI — MCP Tools Specification
+# Inventory Management System — MCP Tools Specification
 
 Transport: **Streamable HTTP** (`@modelcontextprotocol/sdk/server/streamableHttp.js`)  
 Endpoint: `/mcp` (`POST`, `GET`, `DELETE` with `mcp-session-id` session header)

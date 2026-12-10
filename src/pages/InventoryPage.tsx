@@ -686,7 +686,7 @@ export function InventoryPage({
           </div>
 
           <p className="text-[11px] text-[#77717F]">
-            Exporting {exportProducts.length} matching product{exportProducts.length === 1 ? "" : "s"}. The PDF includes the CINI FIX AI logo, report title, stock values, and all matching rows.
+            Exporting {exportProducts.length} matching product{exportProducts.length === 1 ? "" : "s"}. The PDF includes the Inventory Management System logo, report title, stock values, and all matching rows.
           </p>
 
           <div className="flex justify-end gap-2.5 border-t border-[#302B38] pt-4">

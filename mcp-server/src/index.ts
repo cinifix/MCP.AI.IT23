@@ -28,6 +28,6 @@ const port = Number(process.env.PORT || 4000);
 const host = (process.env.HOST || "0.0.0.0").trim();
 
 app.listen(port, host, () => {
-  console.log(`CINI FIX AI MCP Server listening on http://${host}:${port}${mcpPath}`);
+  console.log(`Inventory Management System MCP Server listening on http://${host}:${port}${mcpPath}`);
   console.log(`Health check available at http://${host}:${port}/health`);
 });

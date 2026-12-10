@@ -69,7 +69,7 @@ async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
   const contentType = res.headers.get("content-type") || "";
   if (!contentType.toLowerCase().includes("application/json")) {
     throw new ApiError(
-      "The web server returned a page instead of API data. Check that the site is connected to the CINI FIX AI backend server.",
+      "The web server returned a page instead of API data. Check that the site is connected to the Inventory Management System backend server.",
       res.status || 502
     );
   }
